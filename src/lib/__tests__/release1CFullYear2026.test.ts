@@ -737,3 +737,114 @@ test('Release 1C:BP 3.0 (Block 5): Exact 0.00-kopeck April 2026 OSV convergence 
   assert.equal(osvApril.totals.endDebit.toFixed(2), '14202374.21', 'Final OSV total on 30.04.2026 must match live 1C:BP 3.0: 14,202,374.21 ₽');
   assert.equal(osvApril.totals.endCredit.toFixed(2), '14202374.21', 'Final OSV credit total on 30.04.2026 must match live 1C:BP 3.0: 14,202,374.21 ₽');
 });
+
+test('Schema Export & Hard Q1 Lock: ВыгрузитьСхемуБазы0 (schema_bp30_2017.json) and < 01.04.2026 write lock', () => {
+  const bsl = generateBslLoader();
+
+  // 1. Button 1 client & server wiring saves schema_bp30_2017.json right next to base0_1c.json
+  assert.match(bsl, /Функция\s+ВычислитьПутьФайлаСхемыРядом\(ПутьКФайлуБазы0\)/u);
+  assert.match(bsl, /schema_bp30_2017\.json/u);
+  assert.match(bsl, /Функция\s+ВыгрузитьСхемуБазы0\(ПутьКФайлуСхемы\)/u);
+
+  const clientExportMatch = bsl.match(/Процедура\s+ВыгрузитьБазу0НаКлиенте\(Команда\)([\s\S]*?)КонецПроцедуры/u);
+  assert.ok(clientExportMatch, 'ВыгрузитьБазу0НаКлиенте must exist');
+  assert.match(clientExportMatch[1], /ВыгрузитьБазу0НаСервере\(/u);
+  assert.match(clientExportMatch[1], /ВыгрузитьСхемуБазы0\(ПутьФайлаСхемы\)/u);
+
+  const clientCallbackMatch = bsl.match(/Процедура\s+ПослеВыбораИВыгрузкиБазы0НаКлиенте\([\s\S]*?\)([\s\S]*?)КонецПроцедуры/u);
+  assert.ok(clientCallbackMatch, 'ПослеВыбораИВыгрузкиБазы0НаКлиенте must exist');
+  assert.match(clientCallbackMatch[1], /ВыгрузитьБазу0НаСервере\(/u);
+  assert.match(clientCallbackMatch[1], /ВыгрузитьСхемуБазы0\(ПутьФайлаСхемы\)/u);
+
+  // 2. All 6 required sections of schema_bp30_2017.json
+  assert.match(bsl, /КореньСхемы\.Вставить\("configInfo",\s*ИнфоКонфиг\)/u);
+  assert.match(bsl, /КореньСхемы\.Вставить\("documents",\s*КартаДокументовСхемы\)/u);
+  assert.match(bsl, /КореньСхемы\.Вставить\("catalogAnchors",\s*ЯкоряСправочников\)/u);
+  assert.match(bsl, /КореньСхемы\.Вставить\("registers",\s*КартаРегистровСхемы\)/u);
+  assert.match(bsl, /КореньСхемы\.Вставить\("enums",\s*КартаПеречисленийСхемы\)/u);
+  assert.match(bsl, /КореньСхемы\.Вставить\("commonModules",\s*МассивОбщихМодулей\)/u);
+
+  // 3. All 28 requested document types in schema export
+  const requiredDocs28 = [
+    'ПоступлениеТоваровУслуг',
+    'РеализацияТоваровУслуг',
+    'СчетФактураПолученный',
+    'СчетФактураВыданный',
+    'СписаниеСРасчетногоСчета',
+    'ПоступлениеНаРасчетныйСчет',
+    'ПриходныйКассовыйОрдер',
+    'РасходныйКассовыйОрдер',
+    'СчетНаОплатуПокупателю',
+    'ТребованиеНакладная',
+    'ИнвентаризацияНЗП',
+    'ОтчетПроизводстваЗаСмену',
+    'ПоступлениеДопРасходов',
+    'ПередачаОС',
+    'ПоступлениеОС',
+    'ПринятиеКУчетуОС',
+    'СписаниеОС',
+    'АвансовыйОтчет',
+    'ПриемНаРаботу',
+    'КадровыйПеревод',
+    'Увольнение',
+    'ИсполнительныйЛист',
+    'НачислениеЗарплаты',
+    'ФормированиеЗаписейКнигиПокупок',
+    'ОперацияБух',
+    'КорректировкаДолга',
+    'ВозвратТоваровПоставщику',
+    'ВозвратТоваровОтПокупателя',
+  ];
+  for (const docName of requiredDocs28) {
+    assert.match(bsl, new RegExp(`СписокВидовДок\\.Добавить\\("${docName}"\\)`, 'u'), `Missing ${docName} in ВыгрузитьСхемуБазы0`);
+  }
+  assert.match(bsl, /ОписаниеДок\.Вставить\("headerFields",\s*ПоляШапкиМасс\)/u);
+  assert.match(bsl, /ОписаниеДок\.Вставить\("tabularSections",\s*ТабЧастиКарта\)/u);
+  assert.match(bsl, /ОписаниеДок\.Вставить\("samplePosted",\s*ЭталонДок\)/u);
+
+  // 4. All required catalogAnchors, registers, and commonModules keywords
+  const requiredAnchors = [
+    'Организации',
+    'БанковскиеСчета',
+    'ПодразделенияОрганизаций',
+    'Склады',
+    'НоменклатурныеГруппы',
+    'СтатьиЗатрат',
+    'ПрочиеДоходыИРасходы',
+    'СтатьиДвиженияДенежныхСредств',
+    'СобытияОС',
+    'ОсновныеСредства',
+    'Должности',
+    'Сотрудники',
+  ];
+  for (const catName of requiredAnchors) {
+    assert.match(bsl, new RegExp(`ИменаЯкорныхСпр\\.Добавить\\("${catName}"\\)`, 'u'), `Missing catalogAnchor ${catName}`);
+  }
+  assert.match(bsl, /Метаданные\.ПланыВидовРасчета\.Найти\("Начисления"\)/u);
+  assert.match(bsl, /ЯкоряСправочников\.Вставить\("Начисления",\s*ИнфоНачислений\)/u);
+  assert.match(bsl, /ЯкоряСправочников\.Вставить\("ПлановыеНачисления"/u);
+
+  assert.match(bsl, /КартаРегистровСхемы\.Вставить\("ФИОФизЛиц"/u);
+  assert.match(bsl, /КартаРегистровСхемы\.Вставить\("ПлановыеНачисления"/u);
+  assert.match(bsl, /КартаРегистровСхемы\.Вставить\("УчетнаяПолитикаОрганизаций"/u);
+  assert.match(bsl, /КартаРегистровСхемы\.Вставить\("Хозрасчетный"/u);
+
+  for (const modKw of ['закрыт', 'регламент', 'зарплат', 'ндс', 'книгапокупок', 'кадр']) {
+    assert.match(bsl, new RegExp(`Найти\\(ИмяМодНРег,\\s*"${modKw}"\\)\\s*>\\s*0`, 'u'), `Missing commonModule keyword ${modKw}`);
+  }
+
+  // 5. Hard Q1 Lock (< 01.04.2026): zero 01.01.2026 in ФИОФизЛиц, enforced across all document & register writers
+  assert.match(bsl, /Функция\s+МинимальнаяРазрешеннаяДатаЗаписиБазы0\(\)\s*\n\s*Возврат\s+Дата\(2026,\s*4,\s*1,\s*0,\s*0,\s*0\);/u);
+  assert.match(bsl, /Процедура\s+ПроверитьЗамокПервогоКварталаБазы0\(ПроверяемаяДата,\s*ОписаниеОбъекта\s*=\s*""\)/u);
+
+  const fioFnMatch = bsl.match(/Процедура\s+ЗаполнитьФИОФизЛицаИРегистр\([\s\S]*?\)([\s\S]*?)КонецПроцедуры/u);
+  assert.ok(fioFnMatch, 'ЗаполнитьФИОФизЛицаИРегистр must exist');
+  assert.equal(/Дата\([^)]*,\s*1,\s*1/u.test(fioFnMatch[1]), false, 'ЗаполнитьФИОФизЛицаИРегистр MUST NEVER write 01.01.YYYY into ФИОФизЛиц');
+  assert.match(fioFnMatch[1], /Если\s+ДатаПериодаФИО\s*<\s*МинДатаФИО\s+Тогда/u);
+  assert.match(fioFnMatch[1], /ПроверитьЗамокПервогоКварталаБазы0\(ДатаПериодаФИО,\s*"РегистрСведений\.ФИОФизЛиц"\)/u);
+
+  const lockCalls = Array.from(bsl.matchAll(/ПроверитьЗамокПервогоКварталаБазы0\(/gu));
+  assert.ok(lockCalls.length >= 12, `Expected >= 12 ПроверитьЗамокПервогоКварталаБазы0 guards across writers, found ${lockCalls.length}`);
+  assert.match(bsl, /\[ЗАМОК БАЗЫ 0\] Пропущен документ закрытого 1 кв\. \(< 01\.04\.2026\)/u);
+});
+
