@@ -364,8 +364,9 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(bsl.includes('bp30-schema-303527-v7'), false, 'Old v7 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v8'), false, 'Old v8 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v9'), false, 'Old v9 stamp must not remain in BSL');
-  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v10'));
-  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v10 must appear in form log');
+  assert.equal(bsl.includes('bp30-schema-303527-v10'), false, 'Old v10 stamp must not remain in BSL');
+  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v11'));
+  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v11 must appear in form log');
   for (const sLine of stampLines) {
     assert.match(
       sLine,
@@ -373,7 +374,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
-  assert.equal(serializedPkg.includes('bp30-schema-303527-v10'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v11'), false, 'Package_1C.json must never contain v11 build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v10'), false, 'Package_1C.json must never contain v10 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v9'), false, 'Package_1C.json must never contain v9 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v8'), false, 'Package_1C.json must never contain v8 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v7'), false, 'Package_1C.json must never contain v7 build stamp');
@@ -882,6 +884,62 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
     /ДокОбъект\.Записать\(РежимЗаписиДокумента\.Проведение\);[\s\S]*?ВЫБРАТЬ ПЕРВЫЕ 1 Сумма ИЗ РегистрБухгалтерии\.Хозрасчетный ГДЕ Регистратор = &Ссылка[\s\S]*?\[ОШИБКА 0 ПРОВОДОК\]/u
   );
 });
+
+test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 76.41 alimony split, MOL & payroll reflection, OS 01.01 lookup, and БезУчетаВыручки audit', () => {
+  const bsl = generateBslLoader();
+
+  // 10.1 68.04.1 split by Субконто2 (УровниБюджетов) + zero-posting check in СоздатьУплатуНалоговПоЖивымОстаткам1С
+  const taxFnIdx = bsl.indexOf('Функция СоздатьУплатуНалоговПоЖивымОстаткам1С(');
+  assert.ok(taxFnIdx > 0, 'СоздатьУплатуНалоговПоЖивымОстаткам1С must exist');
+  const taxFnBody = bsl.slice(taxFnIdx, bsl.indexOf('КонецФункции', taxFnIdx));
+  assert.match(taxFnBody, /Ост\.Субконто2\s+КАК\s+УровеньБюджета/u);
+  assert.match(taxFnBody, /УстановитьЕслиЕсть\(ДокНал,\s*"СубконтоДт2",\s*УрБюджЗап\)/u);
+  assert.match(taxFnBody, /\[ОШИБКА 0 ПРОВОДОК\][\s\S]*?СписаниеСРасчетногоСчета \(уплата налога/u);
+
+  // 10.2 76.41 Alimony split after monthly payroll
+  assert.match(bsl, /Функция СоздатьСписанияАлиментовПоСальдо7641\(/u);
+  assert.match(bsl, /Функция ДокументЭтоПеречислениеАлиментов7641\(/u);
+  assert.match(
+    bsl,
+    /ИначеЕсли\s+ЭтоПеречислениеАлиментов7641\s+Тогда[\s\S]*?ОбеспечитьНачислениеЗарплатыЗаМесяц[\s\S]*?СоздатьСписанияАлиментовПоСальдо7641/u
+  );
+
+  // 10.3 Bank ПеречислениеНалога & ПеречислениеПодотчетномуЛицу keep non-empty РасшифровкаПлатежа
+  const createNativeIdx = bsl.indexOf('Функция СоздатьНативныйДокумент1С(');
+  const createNativeBody = bsl.slice(createNativeIdx, bsl.indexOf('КонецФункции', createNativeIdx));
+  assert.match(
+    createNativeBody,
+    /УстановитьКоррСчетБанкаКассыПоМетаданным\(ДокОбъект,\s*СчетНалогаОдиноч,\s*Ложь,\s*Истина,/u
+  );
+  assert.match(
+    createNativeBody,
+    /УстановитьКоррСчетБанкаКассыПоМетаданным\(ДокОбъект,\s*СчПодотчБ,\s*Ложь,\s*Истина,/u
+  );
+
+  // 10.4 ПередачаМатериаловВЭксплуатацию, ПринятиеКУчетуОС, ПередачаОС, СписаниеОС, Увольнение, АвансовыйОтчет
+  assert.match(createNativeBody, /ПолучитьФизЛицоМОЛДляПередачиВЭксплуатацию\(ОргСсылка,\s*СотрСтр,\s*ТекстОперации\)/u);
+  assert.match(createNativeBody, /ПодобратьОСИзЖивыхОстатков0101\(ОргСсылка,\s*ДатаДок,\s*ОССсылка/u);
+  assert.match(createNativeBody, /НайтиИлиСоздатьПричинуСписанияОС\(\)/u);
+  assert.match(createNativeBody, /НайтиИлиСоздатьОснованиеУвольненияТКРФ\(\)/u);
+  assert.match(createNativeBody, /УстановитьЕслиЕсть\(СтрТов,\s*"ВидДокВходящий"/u);
+  assert.match(createNativeBody, /УстановитьЕслиЕсть\(СтрПроч,\s*"ВидДокВходящий"/u);
+
+  // 10.5 Employee payroll cost reflection (26 vs 20.01 + monthly NG) & extended [ОШИБКА 0 ПРОВОДОК]
+  assert.match(bsl, /Функция НайтиИлиСоздатьСпособОтраженияЗарплатыВБухУчете\(/u);
+  assert.match(bsl, /Процедура ОбновитьСпособыУчетаЗарплатыСотрудниковНаНачалоМесяца\(/u);
+  assert.match(
+    createNativeBody,
+    /Если\s+СуммаШапки\s*>\s*0\s+И\s+ВидМета\s*<>\s*"СчетНаОплатуПокупателю"\s+И\s+ВидМета\s*<>\s*"ПриемНаРаботу"/u
+  );
+
+  // 10.6 Pre-closing audit checks УчетнаяПолитикаОрганизаций (Без учета выручки) before flagging [ЗАТРАТЫ 20.01]
+  const auditIdx = bsl.indexOf('Функция ПроверитьГотовностьКЗакрытиюМесяца(');
+  const auditBody = bsl.slice(auditIdx, bsl.indexOf('КонецФункции', auditIdx));
+  assert.match(auditBody, /РегистрСведений\.УчетнаяПолитикаОрганизаций\.СрезПоследних/u);
+  assert.match(auditBody, /ПорядокСписанияРасходовНаСебестоимостьУслуг/u);
+  assert.match(auditBody, /РазрешеноБезВыручкиУП/u);
+});
+
 
 
 
