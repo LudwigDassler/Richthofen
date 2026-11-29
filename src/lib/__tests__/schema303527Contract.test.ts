@@ -361,8 +361,9 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   // 4.5 Build stamp in form log ONLY & Stealth Mode (Комментарий = "")
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 stamp must not remain in BSL');
-  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v7'));
-  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v7 must appear in form log');
+  assert.equal(bsl.includes('bp30-schema-303527-v7'), false, 'Old v7 stamp must not remain in BSL');
+  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v8'));
+  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v8 must appear in form log');
   for (const sLine of stampLines) {
     assert.match(
       sLine,
@@ -370,7 +371,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
-  assert.equal(serializedPkg.includes('bp30-schema-303527-v7'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v8'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v7'), false, 'Package_1C.json must never contain v7 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v6'), false, 'Package_1C.json must never contain v6 build stamp');
   assert.equal(/УстановитьЕслиЕсть\([^,]+,\s*"Комментарий",\s*"[^"]+"/u.test(bsl), false, 'Never write non-empty string literals into Комментарий');
 
@@ -717,5 +719,57 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
     bsl,
     /Если\s+ВидОпРегл\s*=\s*"ЗакрытиеМесяца"[^\n]*Тогда[\s\S]{0,220}?ОбеспечитьНачислениеЗарплатыЗаМесяц\(/u
   );
+
+  // =========================================================================
+  // 7. v8 Reference Q1 Closing & Live 20.01 WIP Contract (All 3 Targeted Fixes)
+  // =========================================================================
+
+  // 7.1 НайтиИлиСоздатьНоменклатурнуюГруппу: "Реконструкция кровли" checks active "кровл" group (e.g. Base 0 "Кровля и Труба") BEFORE НайтиПоНаименованию
+  const ngFnIdx = bsl.indexOf('Функция НайтиИлиСоздатьНоменклатурнуюГруппу(');
+  const ngFnBody = bsl.slice(ngFnIdx, bsl.indexOf('КонецФункции', ngFnIdx));
+  const krovlCheckIdx = ngFnBody.indexOf('Если НРегИскНГ = "реконструкция кровли" Тогда');
+  const exactFindIdx = ngFnBody.indexOf('Справочники.НоменклатурныеГруппы.НайтиПоНаименованию(ЧистГруппа)');
+  assert.ok(
+    krovlCheckIdx > 0 && exactFindIdx > krovlCheckIdx,
+    'НайтиИлиСоздатьНоменклатурнуюГруппу must check existing "кровл" items BEFORE НайтиПоНаименованию("Реконструкция кровли")'
+  );
+  assert.match(ngFnBody, /Найти\(НРегСтрКровл,\s*"кровл"\)\s*>\s*0/u);
+  assert.match(ngFnBody, /Если\s+НРегСтрКровл\s*<>\s*"реконструкция кровли"\s+Тогда[\s\S]*?Возврат\s+СтрКровл\.Ссылка/u);
+
+  // 7.2 ПодобратьНоменклатурнуюГруппуИОстатокНЗП: ALWAYS queries Хозрасчетный.Остатки(КонецДня(ДатаДок) + 1) and ALWAYS overrides СуммаНЗП when ЖивойОст20 > 0.01
+  const wipFnIdx = bsl.indexOf('Функция ПодобратьНоменклатурнуюГруппуИОстатокНЗП(');
+  const wipFnBody = bsl.slice(wipFnIdx, bsl.indexOf('КонецФункции', wipFnIdx));
+  assert.match(wipFnBody, /КонецДняПлюс1\s*=\s*КонецДня\(ДатаДок\)\s*\+\s*1;/u);
+  assert.match(
+    wipFnBody,
+    /ИЗ РегистрБухгалтерии\.Хозрасчетный\.Остатки\(&КонецДняПлюс1,\s*Счет\s*=\s*&Счет2001,\s*,\s*Организация\s*=\s*&Организация\)/u
+  );
+  assert.equal(
+    wipFnBody.includes('РезНЗП.СуммаНЗП <= 0 И ЖивойОст20 > 0'),
+    false,
+    'Must NOT restrict ЖивойОст20 override to СуммаНЗП <= 0; must always override when ЖивойОст20 > 0.01'
+  );
+  assert.match(
+    wipFnBody,
+    /Если\s+ЖивойОст20\s*>\s*0\.01\s+Тогда[\s\S]*?РезНЗП\.СуммаНЗП\s*=\s*ЖивойОст20;[\s\S]*?\[НЗП ПО ОСТАТКУ 1С\]/u
+  );
+  assert.match(bsl, /УстановитьЕслиЕсть\(НовСтрНЗП,\s*"Сумма",\s*ИнфоНЗП\.СуммаНЗП\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(НовСтрНЗП,\s*"СуммаНУ",\s*ИнфоНЗП\.СуммаНЗП\)/u);
+
+  // 7.3 ПроверитьГотовностьКЗакрытиюМесяца: ZERO false-positive "пустое ПодразделениеДт" warnings while keeping СубконтоДт1/2, ВидРасходовНУ, ТранспортныеРасходы, 91.* НУ, and 20.01 closing base checks
+  const auditFnIdx = bsl.indexOf('Функция ПроверитьГотовностьКЗакрытиюМесяца(');
+  const auditFnBody = bsl.slice(auditFnIdx, bsl.indexOf('КонецФункции', auditFnIdx));
+  assert.equal(
+    auditFnBody.includes('ПодразделениеДт'),
+    false,
+    'ПроверитьГотовностьКЗакрытиюМесяца must NOT treat empty ПодразделениеДт as a defect'
+  );
+  assert.equal(bsl.includes('пустое ПодразделениеДт'), false);
+  assert.match(auditFnBody, /пустое СубконтоДт1 на счете/u);
+  assert.match(auditFnBody, /пустая СтатьяЗатрат \(СубконтоДт2\)/u);
+  assert.match(auditFnBody, /не заполнен ВидРасходовНУ!/u);
+  assert.match(auditFnBody, /ОШИБКА: транспортные расходы на производственном счете/u);
+  assert.match(auditFnBody, /нулевая СуммаНУДт\/ПР\/ВР на счете 91\.02/u);
+  assert.match(auditFnBody, /\[ЗАТРАТЫ 20\.01\]/u);
 });
 
