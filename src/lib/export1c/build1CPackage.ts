@@ -369,7 +369,7 @@ function inferPackageNomenclatureKind(params: {
   }
   if (account.startsWith('08.04') || account === '07' || /оборудован|станок|плоттер|бетоносмесител|бытовк|компрессор|сервер/iu.test(lower)) {
     if (account.startsWith('08') || account === '07' || /оборудован/iu.test(virtualKind)) {
-      return { kind: 'Оборудование', account: '08.04.1', isService: false };
+      return { kind: 'Оборудование', account: '08.04', isService: false };
     }
   }
   if (account === '43' || /продукци/iu.test(virtualKind)) {
@@ -648,7 +648,6 @@ function resolveMetaTypeAndStrategy(op: QueuedOperation): {
   const rawDocHint = String(op.docType1C || '');
   if (
     rawDocHint === 'Увольнение' ||
-    rawDocHint === 'УвольнениеИзОрганизации' ||
     (op.category === 'hr_hire' && /уволен|увольнен|расторгнут\p{L}*\s+трудов/iu.test(op.description || ''))
   ) {
     return {
@@ -708,7 +707,7 @@ function resolveMetaTypeAndStrategy(op: QueuedOperation): {
     return {
       metaType1C: 'КорректировкаДолга',
       executionStrategy: 'native',
-      operationKind1C: 'ПрочиеКорректировки',
+      operationKind1C: 'ЗачетЗадолженности',
     };
   }
   if (rawDocHint === 'СписаниеТоваров') {
@@ -789,7 +788,7 @@ function resolveMetaTypeAndStrategy(op: QueuedOperation): {
   ) {
     const opKind =
       op.category === 'accountable_return'
-        ? 'ВозвратПодотчетнымЛицом'
+        ? 'ВозвратОтПодотчетногоЛица'
         : op.entries.some((e) => e.credit === '51')
           ? 'ПолучениеНаличныхВБанке'
           : op.entries.some((e) => e.credit.startsWith('62'))
@@ -834,7 +833,7 @@ function resolveMetaTypeAndStrategy(op: QueuedOperation): {
   ) {
     const opKind =
       op.category === 'loan_received' || op.entries.some((e) => e.credit.startsWith('66') || e.credit.startsWith('67'))
-        ? 'ПолучениеКредитаВБанке'
+        ? 'РасчетыПоКредитамИЗаймам'
         : op.entries.some((e) => e.credit.startsWith('62'))
           ? 'ОплатаПокупателя'
           : 'ПрочееПоступление';
@@ -868,12 +867,17 @@ function resolveMetaTypeAndStrategy(op: QueuedOperation): {
       opKind = 'ПеречислениеНалога';
     } else if (op.category === 'payroll_payout' || op.entries.some((e) => e.debit === '70')) {
       opKind = 'ПеречислениеЗаработнойПлатыРаботнику';
+    } else if (op.category === 'accountable_issue' || op.entries.some((e) => e.debit.startsWith('71'))) {
+      opKind = 'ПеречислениеПодотчетномуЛицу';
+    } else if (
+      op.category === 'loan_repaid' ||
+      op.category === 'loan_issued' ||
+      op.entries.some((e) => (e.debit.startsWith('66') || e.debit.startsWith('67')) && e.credit === '51')
+    ) {
+      opKind = 'РасчетыПоКредитамИЗаймам';
     } else if (
       op.category === 'bank_fee' ||
       op.category === 'alimony_payout' ||
-      op.category === 'loan_repaid' ||
-      op.category === 'loan_issued' ||
-      op.category === 'accountable_issue' ||
       op.category === 'dividends_payout' ||
       !op.entries.some((e) => e.debit.startsWith('60'))
     ) {
@@ -923,7 +927,6 @@ function resolveMetaTypeAndStrategy(op: QueuedOperation): {
     }
     if (
       op.category === 'purchase_equipment' ||
-      op.docType1C === ('ПоступлениеОС' as unknown as QueuedOperation['docType1C']) ||
       op.entries.some((e) => e.debit.startsWith('08.04'))
     ) {
       return {
@@ -2095,12 +2098,46 @@ export function build1CTransferPackage(
       metaType1C === 'ПередачаОС' ||
       metaType1C === 'СписаниеОС'
     ) {
+      const osRawName = op.nomenclatureName || 'Основное средство';
       const osKey = registerFixedAsset({
-        name: op.nomenclatureName || 'Основное средство',
+        name: osRawName,
         usefulLifeMonths: op.usefulLifeMonths,
         costAccount: op.costAccount || '20.01',
         expenseItem: op.expenseItemName || 'Амортизация',
       });
+      let equipNomKey = '';
+      let equipNomName = osRawName;
+      if (metaType1C === 'ПринятиеКУчетуОС') {
+        const targetNorm = normalizeSimpleEntityKey1C(osRawName);
+        for (let dIdx = documents.length - 1; dIdx >= 0; dIdx--) {
+          const prevDoc = documents[dIdx];
+          if (
+            prevDoc.metaType1C === 'ПоступлениеТоваровУслуг' &&
+            prevDoc.header.operationKind1C === 'Оборудование' &&
+            prevDoc.rows.length > 0
+          ) {
+            const exactRow = prevDoc.rows.find(
+              (r) => normalizeSimpleEntityKey1C(r.nomenclatureName) === targetNorm
+            );
+            const chosenRow = exactRow || prevDoc.rows[0];
+            if (chosenRow.nomenclatureKey) {
+              equipNomKey = chosenRow.nomenclatureKey;
+              equipNomName = chosenRow.nomenclatureName || osRawName;
+              break;
+            }
+          }
+        }
+        if (!equipNomKey) {
+          equipNomKey = registerNomenclature({
+            rawName: osRawName,
+            descriptionCtx: op.description,
+            account: '08.04',
+            isService: false,
+            vatRate: 20,
+          });
+          equipNomName = nomMap.get(equipNomKey)?.name || osRawName;
+        }
+      }
       const resolvedSpi =
         osMap.get(osKey)?.usefulLifeMonths ||
         (op.usefulLifeMonths && op.usefulLifeMonths > 0 ? op.usefulLifeMonths : 60);
@@ -2109,8 +2146,8 @@ export function build1CTransferPackage(
       }
       const osAmt = round2(op.depreciationBaseAmount || op.amount || primaryEntry?.amount || 0);
       rows.push({
-        nomenclatureKey: '',
-        nomenclatureName: op.nomenclatureName || 'Основное средство',
+        nomenclatureKey: equipNomKey,
+        nomenclatureName: equipNomName,
         isService: false,
         quantity: 1,
         price: osAmt,
@@ -2160,7 +2197,7 @@ export function build1CTransferPackage(
             amount: bRow.amount,
             vatRate: docVatRate,
             vatAmount: 0,
-            account: bRow.account || (wantsEquipment08 ? '08.04.1' : '10.01'),
+            account: bRow.account?.startsWith('08.04') ? '08.04' : bRow.account || (wantsEquipment08 ? '08.04' : '10.01'),
             vatAccount: '19.04',
             costAccount: bRow.costAccount || '20.01',
             nomenclatureGroup: bRow.nomenclatureGroup || defaultNomGroup,
@@ -2209,13 +2246,22 @@ export function build1CTransferPackage(
       }
     } else if (metaType1C === 'ПередачаМатериаловВЭксплуатацию') {
       const mcEntries = op.entries.filter((e) => e.debit === 'МЦ.02' || e.debit === 'МЦ.04');
-      const rawNomName = op.items?.[0]?.cleanName || op.nomenclatureName || 'Спецодежда';
-      const nomKey = registerNomenclature({
+      let rawNomName = op.items?.[0]?.cleanName || op.nomenclatureName || 'Спецодежда';
+      let nomKey = registerNomenclature({
         rawName: rawNomName,
         descriptionCtx: op.description,
         account: '10.10',
         vatRate: 20,
       });
+      if (!stock10ByNomKey.get(nomKey)?.qty) {
+        const active1010 = Array.from(stock10ByNomKey.entries()).find(
+          ([, st]) => st.account === '10.10' && st.qty > 0
+        );
+        if (active1010) {
+          nomKey = active1010[0];
+          rawNomName = active1010[1].name;
+        }
+      }
       if (mcEntries.length > 0) {
         const totalQty = op.quantity && op.quantity >= mcEntries.length ? op.quantity : mcEntries.length;
         const perRowQty = Math.max(1, Math.round(totalQty / mcEntries.length));
@@ -2562,7 +2608,7 @@ export function build1CTransferPackage(
                   ? '90.01.1'
                   : op.entries.find((e) => e.credit === '43' || e.credit.startsWith('41'))?.credit || '43'
                 : operationKind1C === 'Оборудование'
-                  ? '08.04.1'
+                  ? '08.04'
                   : isSvcRow
                     ? op.costAccount || op.entries.find((e) => ['20.01', '26', '44.01'].includes(e.debit))?.debit || '26'
                     : op.entries.find((e) => e.debit.startsWith('10.') || e.debit.startsWith('41.'))?.debit ||
@@ -2767,7 +2813,11 @@ export function build1CTransferPackage(
           }
         }
       }
-    } else if (metaType1C === 'ТребованиеНакладная' || metaType1C === 'СписаниеТоваров') {
+    } else if (
+      metaType1C === 'ТребованиеНакладная' ||
+      metaType1C === 'СписаниеТоваров' ||
+      metaType1C === 'ПередачаМатериаловВЭксплуатацию'
+    ) {
       for (const r of rows) {
         recordStock10WriteOff(r.nomenclatureKey, r.quantity, r.amount);
       }
@@ -2789,6 +2839,42 @@ export function build1CTransferPackage(
       : options?.calculationProfile === 'rf_2026'
         ? Boolean(db1C?.usesLegacyPayrollAccounts)
         : Boolean(db1C?.usesLegacyPayrollAccounts);
+
+  const normalizeAccount303527 = (acc?: string): string => {
+    if (!acc) return '';
+    const trimmed = acc.trim();
+    if (trimmed === '08.04.1' || trimmed === '08.04.2') return '08.04';
+    if (trimmed === '68.01.1' || trimmed === '68.01.2') return '68.01';
+    if (trimmed === '68.90') return '68.02';
+    if (trimmed === '69.02.1' || trimmed === '69.02.2') return '69.02.7';
+    return trimmed;
+  };
+
+  for (const nom of nomMap.values()) {
+    nom.defaultAccount = normalizeAccount303527(nom.defaultAccount);
+  }
+  for (const os of osMap.values()) {
+    os.costAccount = normalizeAccount303527(os.costAccount);
+  }
+  for (const rbp of rpbMap.values()) {
+    rbp.writeOffAccount = normalizeAccount303527(rbp.writeOffAccount);
+  }
+  for (const emp of empMap.values()) {
+    emp.costAccount = normalizeAccount303527(emp.costAccount);
+  }
+  for (const doc of documents) {
+    doc.header.debitAccount = normalizeAccount303527(doc.header.debitAccount);
+    doc.header.creditAccount = normalizeAccount303527(doc.header.creditAccount);
+    for (const row of doc.rows) {
+      row.account = normalizeAccount303527(row.account);
+      row.vatAccount = normalizeAccount303527(row.vatAccount);
+      row.costAccount = normalizeAccount303527(row.costAccount);
+    }
+    for (const entry of doc.entries) {
+      entry.debit = normalizeAccount303527(entry.debit);
+      entry.credit = normalizeAccount303527(entry.credit);
+    }
+  }
 
   return {
     meta: {

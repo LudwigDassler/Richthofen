@@ -1,0 +1,388 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { processBatchFiles } from '../import1c/batchFileParser';
+import { calculateOsvReport } from '../engine/osvCalculator';
+import { autoFixAllBy1CDb } from '../engine/auditAndAutofix';
+import {
+  bindAndGenerateOperation,
+  recalculateOperationsChronologically,
+} from '../engine/postingEngine';
+import { buildVirtual1CStateTimeline } from '../engine/virtual1CState';
+import {
+  build1CTransferPackage,
+  generateBslLoader,
+} from '../export1c';
+import { QueuedOperation } from '@/types/accounting';
+
+interface SchemaField {
+  n: string;
+  t: string[];
+  f?: string;
+}
+
+interface SchemaDocInfo {
+  exists: boolean;
+  header?: SchemaField[];
+  tables?: Record<string, SchemaField[]>;
+}
+
+interface SchemaMin303527 {
+  configInfo: {
+    name: string;
+    version: string;
+    compatibilityMode: string;
+  };
+  documents: Record<string, SchemaDocInfo>;
+  enums: Record<string, string[]>;
+  registers: Record<string, { exists?: boolean }>;
+  catalogAnchors: Record<string, unknown>;
+}
+
+function readAssetBuffer(relPath: string): ArrayBuffer {
+  const fullPath = path.resolve(process.cwd(), relPath);
+  const buf = fs.readFileSync(fullPath);
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+}
+
+function resolve1CDocMetadataName(metaType1C: string): string {
+  if (metaType1C === 'ПоступлениеНаличных') return 'ПриходныйКассовыйОрдер';
+  if (metaType1C === 'ВыдачаНаличных') return 'РасходныйКассовыйОрдер';
+  return metaType1C;
+}
+
+function getOperationKindEnumName(docSchema: SchemaDocInfo): string | null {
+  const voField = docSchema.header?.find((f) => f.n === 'ВидОперации');
+  const enumType = voField?.t?.find((t) => t.startsWith('Перечисление.'));
+  return enumType ? enumType.replace(/^Перечисление\./, '') : null;
+}
+
+test('Strict 1-to-1 Contract Test against schema_min.json (БухгалтерияПредприятияУчебная 3.0.35.27, 8.3.4)', async () => {
+  const schemaPath = path.resolve(process.cwd(), 'public/assets/aistudio/schema_min_dcab6c1a.json');
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8')) as SchemaMin303527;
+
+  assert.equal(schema.configInfo.name, 'БухгалтерияПредприятияУчебная');
+  assert.equal(schema.configInfo.version, '3.0.35.27');
+  assert.equal(schema.configInfo.compatibilityMode, 'Версия8_3_4');
+  assert.equal(schema.documents.ПоступлениеОС?.exists, false);
+  assert.equal(schema.registers.ФИОФизЛиц?.exists, false);
+
+  // 1. Build full April–December 2026 Package_1C.json from real user input files + Q4 operations
+  const q1Input = { name: 'Хоз.csv', buffer: readAssetBuffer('public/assets/aistudio/____09f9d030.csv') };
+  const q2Input = { name: 'Хоз(1).csv', buffer: readAssetBuffer('public/assets/aistudio/____1__443ffb42.csv') };
+  const q3Input = { name: 'Хоз(2).csv', buffer: readAssetBuffer('public/assets/aistudio/____2__232e9040.csv') };
+  const batch = await processBatchFiles([q1Input, q2Input, q3Input], null, { reportingYear: 2026 });
+
+  const q4Ops: QueuedOperation[] = [
+    {
+      ...bindAndGenerateOperation(
+        {
+          sourceFileName: 'Хоз_Q4.csv',
+          date: '2026-10-12',
+          description: 'Возвращены бракованные материалы Плита ПВХ (2 шт.) поставщику ООО «Сбыт» по накладной возврата, в т.ч. НДС 20%',
+          amount: 12000,
+          vatRate: 20,
+          vatAmount: 2000,
+          vatRule: 'included',
+          counterpartyName: 'ООО «Сбыт»',
+        },
+        null,
+        'op-q4-ret-sup'
+      ),
+      docType1C: 'ВозвратТоваровПоставщику',
+    },
+    {
+      ...bindAndGenerateOperation(
+        {
+          sourceFileName: 'Хоз_Q4.csv',
+          date: '2026-10-20',
+          description: 'Оформлен возврат товаров от покупателя ООО «Магнат» по накладной, в т.ч. НДС 20%',
+          amount: 24000,
+          vatRate: 20,
+          vatAmount: 4000,
+          vatRule: 'included',
+          counterpartyName: 'ООО «Магнат»',
+        },
+        null,
+        'op-q4-ret-buy'
+      ),
+      docType1C: 'ВозвратТоваровОтПокупателя',
+    },
+    {
+      ...bindAndGenerateOperation(
+        {
+          sourceFileName: 'Хоз_Q4.csv',
+          date: '2026-11-05',
+          description: 'Проведен взаимозачет встречных требований (корректировка долга) с ООО «Сбыт» по акту взаимозачета',
+          amount: 15000,
+          vatRate: 0,
+          vatAmount: 0,
+          vatRule: 'none',
+          counterpartyName: 'ООО «Сбыт»',
+        },
+        null,
+        'op-q4-debt-adj'
+      ),
+      docType1C: 'КорректировкаДолга',
+    },
+    {
+      ...bindAndGenerateOperation(
+        {
+          sourceFileName: 'Хоз_Q4.csv',
+          date: '2026-11-18',
+          description: 'По результатам инвентаризации списаны испорченные материалы (Клей, 1 кг) по акту списания ТМЦ',
+          amount: 3500,
+          vatRate: 0,
+          vatAmount: 0,
+          vatRule: 'none',
+          categoryHint: 'inventory_result',
+        },
+        null,
+        'op-q4-inv-wo'
+      ),
+      docType1C: 'СписаниеТоваров',
+    },
+    {
+      ...bindAndGenerateOperation(
+        {
+          sourceFileName: 'Хоз_Q4.csv',
+          date: '2026-12-10',
+          description: 'Списан вследствие физического износа объект основных средств «Бытовка строительная» по акту списания ОС',
+          amount: 120000,
+          vatRate: 0,
+          vatAmount: 0,
+          vatRule: 'none',
+          nomenclatureName: 'Бытовка строительная',
+          categoryHint: 'os_disposal',
+        },
+        null,
+        'op-q4-os-wo'
+      ),
+      docType1C: 'СписаниеОС',
+    },
+    {
+      ...bindAndGenerateOperation(
+        {
+          sourceFileName: 'Хоз_Q4.csv',
+          date: '2026-12-15',
+          description: 'Приказ об увольнении по собственному желанию сотрудника Валеев В.В.',
+          amount: 0,
+          vatRate: 0,
+          vatAmount: 0,
+          vatRule: 'none',
+          employeeName: 'Валеев В.В.',
+          categoryHint: 'hr_hire',
+        },
+        null,
+        'op-q4-hr-dismiss'
+      ),
+      docType1C: 'Увольнение',
+    },
+  ];
+
+  const allOpsRaw = recalculateOperationsChronologically([...batch.operations, ...q4Ops], null, {
+    reportingYear: 2026,
+    calculationProfile: 'bp30_legacy_pre2023',
+    monthlyProfitTax: true,
+  });
+
+  const fixed = autoFixAllBy1CDb({
+    db1C: null,
+    operations: allOpsRaw,
+    calculateCurrentOsv: (ops, dateToOverride) =>
+      calculateOsvReport({
+        db1C: null,
+        operations: ops,
+        dateFrom: '2026-01-01',
+        dateTo: dateToOverride || '2026-12-31',
+        reportingYear: 2026,
+        includeQueuedOperations: true,
+      }),
+    periodEndDate: '2026-12-31',
+    reportingYear: 2026,
+    calculationProfile: 'bp30_legacy_pre2023',
+    monthlyProfitTax: true,
+  });
+
+  const aprDecOps = fixed.operations.filter((op) => op.date >= '2026-04-01' && op.date <= '2026-12-31');
+  const { finalState } = buildVirtual1CStateTimeline(null, fixed.operations);
+  const pkg = build1CTransferPackage(aprDecOps, null, finalState, {
+    calculationProfile: 'bp30_legacy_pre2023',
+    monthlyProfitTax: true,
+  });
+
+  const serializedPkg = JSON.stringify(pkg);
+  const bsl = generateBslLoader({ defaultReportingYear: 2026 });
+
+  // 2. Verify zero forbidden / non-existent 3.0.35.27 identifiers in both Package_1C.json and BSL
+  const forbiddenInBoth = [
+    'ПоступлениеОС',
+    'ФИОФизЛиц',
+    'УвольнениеИзОрганизации',
+    'ЗаполнитьБанковскиеСчетаШапкиПоМетаданным',
+    '68.90',
+    '68.01.1',
+    '68.01.2',
+    '69.02.1',
+    '69.02.2',
+    '08.04.1',
+    'bp30-release-final-v3',
+    '23, 59, 59',
+    '23:59:59',
+  ];
+  for (const token of forbiddenInBoth) {
+    assert.equal(bsl.includes(token), false, `BSL must NOT contain forbidden token "${token}"`);
+    assert.equal(serializedPkg.includes(token), false, `Package_1C.json must NOT contain forbidden token "${token}"`);
+  }
+
+  // 3. Verify every native document type and every operationKind1C in Package_1C.json against schema_min.json
+  const STANDARD_WAREHOUSE_DOCS_OUTSIDE_SUBSET = new Set([
+    'ПередачаМатериаловВЭксплуатацию',
+    'СписаниеТоваров',
+  ]);
+  assert.ok(pkg.documents.length > 80, 'Expected full April–December 2026 document set');
+  for (const doc of pkg.documents) {
+    assert.ok(doc.date >= '2026-04-01', `Document ${doc.documentId} date ${doc.date} violates Q1 lock (< 2026-04-01)`);
+    if (doc.executionStrategy === 'run_native_in_1c') continue;
+
+    const resolvedMeta = resolve1CDocMetadataName(doc.metaType1C);
+    const docSchema = schema.documents[resolvedMeta];
+    assert.notEqual(
+      docSchema?.exists,
+      false,
+      `Document metadata "${resolvedMeta}" (from ${doc.metaType1C}) is explicitly marked exists=false in 3.0.35.27`
+    );
+    assert.ok(
+      (docSchema && docSchema.exists === true) || STANDARD_WAREHOUSE_DOCS_OUTSIDE_SUBSET.has(resolvedMeta),
+      `Document metadata "${resolvedMeta}" (from ${doc.metaType1C}) is unknown in 3.0.35.27 contract`
+    );
+
+    const enumName = docSchema ? getOperationKindEnumName(docSchema) : null;
+    const opKind = doc.header.operationKind1C;
+    if (enumName && opKind) {
+      const allowedValues = schema.enums[enumName];
+      assert.ok(Array.isArray(allowedValues), `Missing enum ${enumName} in schema_min.json`);
+      assert.ok(
+        allowedValues.includes(opKind),
+        `Document ${doc.documentId} (${doc.metaType1C} on ${doc.date}) has operationKind1C="${opKind}" which is NOT in Перечисление.${enumName}: [${allowedValues.join(', ')}]`
+      );
+    }
+
+    if (doc.metaType1C === 'ПередачаМатериаловВЭксплуатацию' && doc.date === '2026-08-18') {
+      assert.ok(doc.rows.length >= 2, '18.08 ПередачаМатериаловВЭксплуатацию must issue workwear to both Barankin and Petrov');
+      const ptuAug17 = pkg.documents.find(
+        (d) => d.metaType1C === 'ПоступлениеТоваровУслуг' && d.date === '2026-08-17' && d.rows.some((r) => r.account === '10.10')
+      );
+      assert.ok(ptuAug17, 'Expected 17.08 ПоступлениеТоваровУслуг on account 10.10');
+      assert.equal(
+        doc.rows[0].nomenclatureKey,
+        ptuAug17.rows[0].nomenclatureKey,
+        '18.08 ПередачаМатериаловВЭксплуатацию must share exact nomenclatureKey with 17.08 10.10 receipt'
+      );
+    }
+
+    // Verify ПринятиеКУчетуОС carries 08.04 and nomenclatureName/Key for equipment commissioning
+    if (doc.metaType1C === 'ПринятиеКУчетуОС') {
+      assert.equal(doc.header.operationKind1C, 'Оборудование');
+      assert.equal(doc.header.creditAccount, '08.04');
+      assert.ok(doc.rows.length >= 1, `ПринятиеКУчетуОС on ${doc.date} must have >= 1 row`);
+      assert.ok(doc.rows[0].nomenclatureName.length > 0, `ПринятиеКУчетуОС on ${doc.date} must carry equipment nomenclatureName`);
+    }
+  }
+
+  // 4. Verify exact 3.0.35.27 header & tabular attribute names in BSL against schema_min.json
+  const hasHeaderAttr = (docName: string, attrName: string): boolean =>
+    Boolean(schema.documents[docName]?.header?.some((f) => f.n === attrName));
+  const hasTableCol = (docName: string, tableName: string, colName: string): boolean =>
+    Boolean(schema.documents[docName]?.tables?.[tableName]?.some((f) => f.n === colName));
+
+  // 4.1 Bank & Cash documents (ПКО, РКО, СчетНаОплатуПокупателю)
+  assert.equal(hasHeaderAttr('ПриходныйКассовыйОрдер', 'СубконтоКт1'), true);
+  assert.equal(hasHeaderAttr('ПриходныйКассовыйОрдер', 'СчетБанка'), false);
+  assert.equal(hasHeaderAttr('РасходныйКассовыйОрдер', 'СчетОрганизации'), true);
+  assert.equal(hasHeaderAttr('РасходныйКассовыйОрдер', 'СубконтоДт1'), true);
+  assert.equal(hasHeaderAttr('СчетНаОплатуПокупателю', 'СтруктурнаяЕдиница'), true);
+  assert.equal(hasHeaderAttr('СчетНаОплатуПокупателю', 'БанковскийСчетОрганизации'), false);
+  assert.equal(bsl.includes('"СчетБанка"'), false, 'ПКО does not have СчетБанка in 3.0.35.27');
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СтруктурнаяЕдиница",\s*БанкСчСчетПок\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СчетОрганизации",\s*БанкСчетРКО\)/u);
+
+  // 4.2 ПринятиеКУчетуОС & ПередачаОС & ПоступлениеДопРасходов
+  assert.equal(hasHeaderAttr('ПринятиеКУчетуОС', 'Номенклатура'), true);
+  assert.equal(hasHeaderAttr('ПринятиеКУчетуОС', 'СчетУчетаВнеоборотногоАктива'), true);
+  assert.equal(hasHeaderAttr('ПринятиеКУчетуОС', 'МОЛБУ'), true);
+  assert.equal(hasHeaderAttr('ПринятиеКУчетуОС', 'НачислятьАмортизациюБУ'), true);
+  assert.equal(hasHeaderAttr('ПринятиеКУчетуОС', 'НачислятьАмортизациюНУ'), true);
+  assert.equal(hasTableCol('ПередачаОС', 'ОС', 'Субконто'), true);
+  assert.equal(hasTableCol('ПередачаОС', 'ОС', 'СчетУчетаНДСПоРеализации'), true);
+  assert.equal(hasHeaderAttr('ПередачаОС', 'ПравоСобственностиПереходитПослеГосРегистрации'), true);
+  assert.equal(hasHeaderAttr('ПоступлениеДопРасходов', 'ВалютаДокумента'), true);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СчетУчетаВнеоборотногоАктива",\s*Сч0804ОС\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"МОЛБУ",\s*ФизЛицоМОЛ\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ТекОС,\s*"Субконто",\s*ПрочДохРасхОС\)/u);
+
+  // 4.3 VAT Invoices & Month-End ФормированиеЗаписейКнигиПокупок
+  assert.equal(hasHeaderAttr('СчетФактураПолученный', 'НДСПредъявленКВычету'), true);
+  assert.equal(hasHeaderAttr('СчетФактураВыданный', 'Выставлен'), true);
+  assert.equal(hasTableCol('ФормированиеЗаписейКнигиПокупок', 'ВычетПоПриобретеннымЦенностям', 'СчетФактура'), true);
+  assert.equal(hasTableCol('ФормированиеЗаписейКнигиПокупок', 'НДСсАвансов', 'ВозвратАвансовПолученных'), true);
+  assert.match(bsl, /УстановитьЕслиЕсть\(СФПол,\s*"НДСПредъявленКВычету",\s*Ложь\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(СФВыд,\s*"Выставлен",\s*Ложь\)/u);
+  assert.match(bsl, /ДокКП\.ВычетПоПриобретеннымЦенностям\.Добавить\(\)/u);
+  assert.match(bsl, /ДокКП\.НДСсАвансов\.Добавить\(\)/u);
+
+  // 4.4 Native НачислениеЗарплаты with all 7 tables from schema_min.json
+  const payrollTables = [
+    'Сотрудники',
+    'ФизическиеЛица',
+    'Начисления',
+    'НДФЛ',
+    'ПримененныеВычетыНаДетейИИмущественные',
+    'Удержания',
+    'Взносы',
+  ];
+  for (const tbl of payrollTables) {
+    assert.ok(schema.documents.НачислениеЗарплаты.tables?.[tbl], `Expected table ${tbl} in НачислениеЗарплаты schema`);
+  }
+  assert.equal(hasHeaderAttr('НачислениеЗарплаты', 'Начислено'), true);
+  assert.equal(hasHeaderAttr('НачислениеЗарплаты', 'Удержано'), true);
+  assert.match(bsl, /ЭтотОбъект\["ПропускатьНачислениеЗарплаты"\]\s*=\s*Ложь/u);
+  assert.match(bsl, /ДокОбъект\.Сотрудники\.Добавить\(\)/u);
+  assert.match(bsl, /ДокОбъект\.ФизическиеЛица\.Добавить\(\)/u);
+  assert.match(bsl, /ДокОбъект\.Начисления\.Добавить\(\)/u);
+  assert.match(bsl, /ДокОбъект\.НДФЛ\.Добавить\(\)/u);
+  assert.match(bsl, /ДокОбъект\.Удержания\.Добавить\(\)/u);
+  assert.match(bsl, /ДокОбъект\.Взносы\.Добавить\(\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Начислено",\s*ИтогНачислено\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Удержано",\s*ИтогУдержано\)/u);
+
+  // 4.5 Build stamp in form log ONLY & Stealth Mode (Комментарий = "")
+  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v5'));
+  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v5 must appear in form log');
+  for (const sLine of stampLines) {
+    assert.match(
+      sLine,
+      /ЛогЗагрузки|ДобавитьСтрокуЛога/u,
+      `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
+    );
+  }
+  assert.equal(/УстановитьЕслиЕсть\([^,]+,\s*"Комментарий",\s*"[^"]+"/u.test(bsl), false, 'Never write non-empty string literals into Комментарий');
+
+  // 4.6 Compatibility 8.3.4 & Balanced BSL AST blocks + zero Пока loops
+  const cleanBsl = bsl
+    .split('\n')
+    .map((line) => (line.trimStart().startsWith('//') ? '' : line.replace(/"(?:""|[^"])*"/g, '""').replace(/\/\/.*$/, '')))
+    .join('\n');
+  const countKw = (kw: string) =>
+    Array.from(cleanBsl.matchAll(new RegExp(`(?<![\\p{L}\\p{N}_])${kw}(?![\\p{L}\\p{N}_])`, 'giu'))).length;
+  assert.equal(countKw('Процедура'), countKw('КонецПроцедуры'));
+  assert.equal(countKw('Функция'), countKw('КонецФункции'));
+  assert.equal(countKw('Если'), countKw('КонецЕсли'));
+  assert.equal(countKw('Цикл'), countKw('КонецЦикла'));
+  assert.equal(countKw('Попытка'), countKw('КонецПопытки'));
+  assert.equal(countKw('Пока'), 0, 'Zero Пока loops allowed');
+  assert.equal(bsl.includes('.Выбрать('), false, 'Zero .Выбрать() calls allowed in BSL');
+  assert.equal(/СтрРазделить\(|СтрСоединить\(|Асинх\s/u.test(cleanBsl), false, 'Must preserve 8.3.4 compatibility (no 8.3.6+ built-ins)');
+});

@@ -495,17 +495,17 @@ test('Part B BSL Generator & Package: metadata ВидОперации before Р�
 
   const bankOutSlice = bsl.slice(bankOutIdx, pkoSectionIdx);
   const bankOutSetVO = bankOutSlice.indexOf('УстановитьВидОперацииДокумента(ДокОбъект,');
-  const bankOutSetAccOrg = bankOutSlice.indexOf('ЗаполнитьБанковскиеСчетаШапкиПоМетаданным(ДокОбъект, БанкСчетОргС)');
+  const bankOutSetAccOrg = bankOutSlice.indexOf('УстановитьЕслиЕсть(ДокОбъект, "СчетОрганизации", БанкСчетОргС)');
   const bankOutFillRassh = bankOutSlice.indexOf('ЗаполнитьРасшифровкуПлатежаКонтрагента(ДокОбъект,');
   assert.ok(
     bankOutSetVO > 0 && bankOutSetAccOrg > bankOutSetVO && bankOutFillRassh > bankOutSetAccOrg,
-    'СписаниеСРасчетногоСчета must set ВидОперации BEFORE ЗаполнитьБанковскиеСчетаШапкиПоМетаданным and BEFORE ЗаполнитьРасшифровкуПлатежаКонтрагента'
+    'СписаниеСРасчетногоСчета must set ВидОперации BEFORE СчетОрганизации and BEFORE ЗаполнитьРасшифровкуПлатежаКонтрагента'
   );
 
   const cashSlice = bsl.slice(pkoSectionIdx, aoSectionIdx);
   assert.ok(
-    cashSlice.includes('ЗаполнитьБанковскиеСчетаШапкиПоМетаданным(ДокОбъект, БанкСчетПКО)'),
-    'ПКО (ПолучениеНаличныхВБанке) must populate bank account attributes via ЗаполнитьБанковскиеСчетаШапкиПоМетаданным'
+    cashSlice.includes('УстановитьЕслиЕсть(ДокОбъект, "СубконтоКт1", БанкСчетПКО)'),
+    'ПКО (ПолучениеНаличныхВБанке) must populate СубконтоКт1 with БанкСчетПКО (no blind ЗаполнитьБанковскиеСчетаШапкиПоМетаданным)'
   );
   assert.ok(
     cashSlice.includes('ЗаполнитьКассуОрганизацииЕслиЕсть(ДокОбъект, ОргСсылка)'),
@@ -558,8 +558,8 @@ test('Part B BSL Generator & Package: metadata ВидОперации before Р�
   assert.ok(cashReplBody.includes('ДатаПКО = ДатаРКО - 60;'), 'Cash replenishment PKO must be created 1 minute earlier than RKO');
   assert.ok(cashReplBody.includes('ПКО.Комментарий = "";'), 'Cash replenishment PKO must set ПКО.Комментарий = ""');
   assert.ok(cashReplBody.includes('УстановитьСчетУчетаДенежныхСредствПоМетаданным(ПКО, Счет5001)'), 'Cash replenishment PKO must set 50.01');
-  assert.ok(cashReplBody.includes('УстановитьЕслиЕсть(ПКО, "СчетКредита", Счет51)'), 'Cash replenishment PKO must set СчетКредита = 51');
-  assert.ok(cashReplBody.includes('ЗаполнитьБанковскиеСчетаШапкиПоМетаданным(ПКО, ОсновнойБанковскийСчет)'), 'Cash replenishment PKO must populate bank account fields via metadata');
+  assert.ok(cashReplBody.includes('УстановитьКоррСчетБанкаКассыПоМетаданным(ПКО, Счет51, Истина, Ложь'), 'Cash replenishment PKO must set correspondent account 51 via metadata');
+  assert.ok(cashReplBody.includes('УстановитьЕслиЕсть(ПКО, "СубконтоКт1", ОсновнойБанковскийСчет)'), 'Cash replenishment PKO must populate СубконтоКт1 with ОсновнойБанковскийСчет');
   assert.ok(cashReplBody.includes('ЗаполнитьКассуОрганизацииЕслиЕсть(ПКО, ОргСсылка)'), 'Cash replenishment PKO must set Касса');
   assert.ok(cashReplBody.includes('УстановитьЕслиЕсть(ПКО, "ВалютаДокумента", ВалютаРуб)'), 'Cash replenishment PKO must set ВалютаДокумента');
   assert.ok(cashReplBody.includes('ПКО.Записать(РежимЗаписиДокумента.Проведение)'), 'Cash replenishment PKO must be posted');

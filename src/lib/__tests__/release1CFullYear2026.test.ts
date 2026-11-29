@@ -283,9 +283,10 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.match(bsl, /ДобавитьМесяц\(НачалоМесяца\(МаксПериодБазы\),\s*1\)/u);
 
   // 2.6 Neutral build stamp ONLY in form log, never in documents
-  assert.match(bsl, /Сборка модуля: bp30-release-final-v3/u);
+  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v5/u);
   assert.equal(bsl.includes('bp30-may-fix-2'), false, 'Old build stamp must not remain in BSL');
-  assert.equal(serializedPkg.includes('bp30-release-final-v3'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(bsl.includes('bp30-release-final-v3'), false, 'Old v3 build stamp must not remain in BSL');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v5'), false, 'Package_1C.json must never contain build stamp');
 
   // =========================================================================
   // BLOCK 3: Full May–December 2026 Document Hardening
@@ -488,7 +489,7 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   // =========================================================================
   // Block 1: ОперацияБух dynamic subcontos + НУ/ПР + JSON counterparty/contract analytics on 76.09
   assert.match(bsl, /Функция\s+НайтиИлиСоздатьПрочиеДоходыРасходы\(/u);
-  assert.match(bsl, /ПринимаетсяКНалоговомуУчету/u);
+  assert.match(bsl, /ПринятиеКналоговомуУчету/u);
   assert.match(bsl, /Функция\s+НайтиИлиСоздатьСтатьюДДС\(/u);
   assert.match(bsl, /Движ\.СуммаНУДт\s*=\s*СуммаДвиж/u);
   assert.match(bsl, /Движ\.СуммаНУКт\s*=\s*СуммаДвиж/u);
@@ -506,33 +507,34 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
     assert.ok(mDoc.header.contractKey.length > 0, `ОперацияБух on ${mDoc.date} must resolve contractKey (Прочее) for 76.09`);
   }
 
-  // Block 2: PKO & Auto-PKO 4-step bank account priority + СчетБанка / Субконто1 / СубконтоКт1 + ПроверитьЗаполнение on Auto-PKO
+  // Block 2: PKO & Auto-PKO 4-step bank account priority + exact 3.0.35.27 СубконтоКт1 (never СчетБанка/Субконто1) + ПроверитьЗаполнение on Auto-PKO
   assert.match(bsl, /СтрДлина\(НомОсн\)\s*>=\s*20/u);
   assert.match(bsl, /ЗапрНульБС/u);
-  assert.match(bsl, /УстановитьЕслиЕсть\(ПКО,\s*"СчетБанка",\s*ОсновнойБанковскийСчет\)/u);
   assert.match(bsl, /УстановитьЕслиЕсть\(ПКО,\s*"СубконтоКт1",\s*ОсновнойБанковскийСчет\)/u);
-  assert.match(bsl, /УстановитьЕслиЕсть\(ПКО,\s*"Субконто1",\s*ОсновнойБанковскийСчет\)/u);
+  assert.equal(bsl.includes('ЗаполнитьБанковскиеСчетаШапкиПоМетаданным'), false, 'Blind bank account filler must be deleted');
   assert.match(bsl, /ПроверитьЗаполнениеДокументаСЛогом\(ПКО,\s*ИмяМетаПКО,\s*ДатаПКО\)/u);
   assert.match(bsl, /ЭтоПКОИзБанка51/u);
 
-  // Block 3: HR ФизическиеЛица FIO split + РегистрыСведений.ФИОФизЛиц + ГоловнаяОрганизация
-  assert.match(bsl, /Процедура\s+ЗаполнитьФИОФизЛицаИРегистр\(/u);
-  assert.match(bsl, /РегистрыСведений\.ФИОФизЛиц\.СоздатьМенеджерЗаписи\(\)/u);
-  assert.match(bsl, /УстановитьЕслиЕсть\(НовыйСотр,\s*"ГоловнаяОрганизация",\s*ОрганизацияСсылка\)/u);
+  // Block 3: HR ФизическиеЛица FIO split directly on catalog item (no non-existent РегистрыСведений.ФИОФизЛиц) + ГоловнаяОрганизация / ГоловнойСотрудник
+  assert.match(bsl, /Процедура\s+ЗаполнитьРеквизитыФизЛицаПоМетаданным\(/u);
+  assert.equal(bsl.includes('ФИОФизЛиц'), false, 'Non-existent ФИОФизЛиц register must not appear in 3.0.35.27 BSL');
+  assert.match(bsl, /НовыйСотр\.ГоловнаяОрганизация\s*=\s*ОрганизацияСсылка/u);
+  assert.match(bsl, /НовыйСотр\.ГоловнойСотрудник\s*=\s*СотрудникСсылка/u);
 
-  // Block 4: ПоступлениеОС + КорректировкаДолга + ПроверитьЗаполнениеДокументаСЛогом across all document builders
-  assert.match(bsl, /ИначеЕсли\s+ВидМета\s*=\s*"ПоступлениеОС"\s+Тогда/u);
+  // Block 4: Zero non-existent ПоступлениеОС + exact КорректировкаДолга + ПроверитьЗаполнениеДокументаСЛогом across all document builders
+  assert.equal(bsl.includes('ПоступлениеОС'), false, 'Non-existent ПоступлениеОС must not appear in 3.0.35.27 BSL');
   assert.match(bsl, /ИначеЕсли\s+ВидМета\s*=\s*"КорректировкаДолга"\s+Тогда/u);
   assert.match(bsl, /Процедура\s+ПроверитьЗаполнениеДокументаСЛогом\(/u);
 
-  // Block 5: Intra-day chronology (zero 23:59:59, slots 09:00..17:00) + safe form defaults + payroll warning
+  // Block 5: Intra-day chronology (zero 23:59:59, slots 09:00..17:00) + native payroll & purchase book automation
   assert.equal(bsl.includes('23, 59, 59'), false, 'BSL must not contain 23, 59, 59 timestamps');
   assert.equal(bsl.includes('23:59:59'), false, 'BSL must not contain 23:59:59 timestamps');
   assert.match(bsl, /Функция\s+ПолучитьДатуВремяСлотаДокумента\(/u);
-  assert.match(bsl, /ЭтотОбъект\["ПропускатьНачислениеЗарплаты"\]\s*=\s*Истина/u);
+  assert.match(bsl, /ЭтотОбъект\["ПропускатьНачислениеЗарплаты"\]\s*=\s*Ложь/u);
   assert.match(bsl, /ЭтотОбъект\["ПропускатьЗакрытиеМесяца"\]\s*=\s*Истина/u);
   assert.match(bsl, /ЭтотОбъект\["ФолбэкВОперациюБухПриОшибке"\]\s*=\s*Ложь/u);
-  assert.match(bsl, /\(Внимание: укажите дату документа = последний день месяца 12:00:00!\)/u);
+  assert.match(bsl, /Процедура\s+ЗаполнитьНачислениеЗарплаты303527\(/u);
+  assert.match(bsl, /Функция\s+СоздатьФормированиеЗаписейКнигиПокупокЗаМесяц\(/u);
 
   // Block 6: BSL structural syntax check (balanced blocks + zero Пока loops)
   const cleanBsl = bsl
@@ -764,8 +766,8 @@ test('Schema Export & Hard Q1 Lock: ВыгрузитьСхемуБазы0 (schem
   assert.match(bsl, /КореньСхемы\.Вставить\("enums",\s*КартаПеречисленийСхемы\)/u);
   assert.match(bsl, /КореньСхемы\.Вставить\("commonModules",\s*МассивОбщихМодулей\)/u);
 
-  // 3. All 28 requested document types in schema export
-  const requiredDocs28 = [
+  // 3. All 27 existing document types in 3.0.35.27 schema export
+  const requiredDocs27 = [
     'ПоступлениеТоваровУслуг',
     'РеализацияТоваровУслуг',
     'СчетФактураПолученный',
@@ -780,7 +782,6 @@ test('Schema Export & Hard Q1 Lock: ВыгрузитьСхемуБазы0 (schem
     'ОтчетПроизводстваЗаСмену',
     'ПоступлениеДопРасходов',
     'ПередачаОС',
-    'ПоступлениеОС',
     'ПринятиеКУчетуОС',
     'СписаниеОС',
     'АвансовыйОтчет',
@@ -795,7 +796,7 @@ test('Schema Export & Hard Q1 Lock: ВыгрузитьСхемуБазы0 (schem
     'ВозвратТоваровПоставщику',
     'ВозвратТоваровОтПокупателя',
   ];
-  for (const docName of requiredDocs28) {
+  for (const docName of requiredDocs27) {
     assert.match(bsl, new RegExp(`СписокВидовДок\\.Добавить\\("${docName}"\\)`, 'u'), `Missing ${docName} in ВыгрузитьСхемуБазы0`);
   }
   assert.match(bsl, /ОписаниеДок\.Вставить\("headerFields",\s*ПоляШапкиМасс\)/u);
@@ -824,7 +825,6 @@ test('Schema Export & Hard Q1 Lock: ВыгрузитьСхемуБазы0 (schem
   assert.match(bsl, /ЯкоряСправочников\.Вставить\("Начисления",\s*ИнфоНачислений\)/u);
   assert.match(bsl, /ЯкоряСправочников\.Вставить\("ПлановыеНачисления"/u);
 
-  assert.match(bsl, /КартаРегистровСхемы\.Вставить\("ФИОФизЛиц"/u);
   assert.match(bsl, /КартаРегистровСхемы\.Вставить\("ПлановыеНачисления"/u);
   assert.match(bsl, /КартаРегистровСхемы\.Вставить\("УчетнаяПолитикаОрганизаций"/u);
   assert.match(bsl, /КартаРегистровСхемы\.Вставить\("Хозрасчетный"/u);
@@ -833,15 +833,9 @@ test('Schema Export & Hard Q1 Lock: ВыгрузитьСхемуБазы0 (schem
     assert.match(bsl, new RegExp(`Найти\\(ИмяМодНРег,\\s*"${modKw}"\\)\\s*>\\s*0`, 'u'), `Missing commonModule keyword ${modKw}`);
   }
 
-  // 5. Hard Q1 Lock (< 01.04.2026): zero 01.01.2026 in ФИОФизЛиц, enforced across all document & register writers
+  // 5. Hard Q1 Lock (< 01.04.2026): enforced across all document & register writers
   assert.match(bsl, /Функция\s+МинимальнаяРазрешеннаяДатаЗаписиБазы0\(\)\s*\n\s*Возврат\s+Дата\(2026,\s*4,\s*1,\s*0,\s*0,\s*0\);/u);
   assert.match(bsl, /Процедура\s+ПроверитьЗамокПервогоКварталаБазы0\(ПроверяемаяДата,\s*ОписаниеОбъекта\s*=\s*""\)/u);
-
-  const fioFnMatch = bsl.match(/Процедура\s+ЗаполнитьФИОФизЛицаИРегистр\([\s\S]*?\)([\s\S]*?)КонецПроцедуры/u);
-  assert.ok(fioFnMatch, 'ЗаполнитьФИОФизЛицаИРегистр must exist');
-  assert.equal(/Дата\([^)]*,\s*1,\s*1/u.test(fioFnMatch[1]), false, 'ЗаполнитьФИОФизЛицаИРегистр MUST NEVER write 01.01.YYYY into ФИОФизЛиц');
-  assert.match(fioFnMatch[1], /Если\s+ДатаПериодаФИО\s*<\s*МинДатаФИО\s+Тогда/u);
-  assert.match(fioFnMatch[1], /ПроверитьЗамокПервогоКварталаБазы0\(ДатаПериодаФИО,\s*"РегистрСведений\.ФИОФизЛиц"\)/u);
 
   const lockCalls = Array.from(bsl.matchAll(/ПроверитьЗамокПервогоКварталаБазы0\(/gu));
   assert.ok(lockCalls.length >= 12, `Expected >= 12 ПроверитьЗамокПервогоКварталаБазы0 guards across writers, found ${lockCalls.length}`);

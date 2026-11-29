@@ -319,10 +319,9 @@ test('generateBslLoader: produces syntactically balanced 1C 8.3 BSL code with ze
   assert.match(bsl, /ТекстОшибкиДок\s*=\s*СобратьТекстОшибки1С\(ОписаниеОшибки\(\)\)/u);
 
   // (d) Mandatory accounting accounts & subconto across ПТУ, РТУ, bank, cash, ТребованиеНакладная, and ОперацияБух
-  assert.match(bsl, /"БанковскийСчетОрганизации"/u);
+  assert.match(bsl, /"СчетОрганизации"/u);
   assert.match(bsl, /"СтатьяДвиженияДенежныхСредств"/u);
-  assert.match(bsl, /"СтатьяДДС"/u);
-  assert.match(bsl, /"СтатьяРасходов"/u);
+  assert.match(bsl, /"СтатьяЗатрат"/u);
   assert.match(bsl, /"СчетРасчетов"/u);
   assert.match(bsl, /"СчетАвансов"/u);
   assert.match(bsl, /"СчетУчетаНДСПоРеализации"/u);
@@ -391,7 +390,7 @@ test('generateBslLoader: produces syntactically balanced 1C 8.3 BSL code with ze
   const fnPdrBody = bsl.slice(fnPdrStart, bsl.indexOf('КонецФункции', fnPdrStart));
   assert.match(fnPdrBody, /Справочники\.ПрочиеДоходыИРасходы\.НайтиПоНаименованию\([^,]+,\s*Истина\)/u);
   assert.match(fnPdrBody, /Справочники\.ПрочиеДоходыИРасходы\.СоздатьЭлемент\(\)/u);
-  assert.match(fnPdrBody, /УстановитьЕслиЕсть\(НовыйПДР,\s*"ПринимаетсяКНалоговомуУчету",\s*(?:Истина|НЕ\s+НеПринимаемыйНУ)\)/u);
+  assert.match(fnPdrBody, /НовыйПДР\.ПринятиеКналоговомуУчету\s*=\s*НуженПринНУ/u);
 
   // (d) Smart duplicate & unposted draft handling: checks Док.Проведен by natural business key, skips posted, reopens unposted draft via ПолучитьОбъект() + ОчиститьТабличныеЧастиДокумента
   assert.match(bsl, /Функция\s+НайтиСтатусДубляПоБизнесКлючу\(/u);
@@ -433,12 +432,16 @@ test('generateBslLoader: produces syntactically balanced 1C 8.3 BSL code with ze
   assert.match(bsl, /Перечисления\[МДПер\.Имя\]/u);
   assert.match(bsl, /Функция\s+НайтиНативныйБанковскийСчетВладельца\(Организация\)/u);
   assert.match(bsl, /Функция\s+ПолучитьБанковскийСчетОрганизации\(Организация\)/u);
-  assert.match(bsl, /Процедура\s+ЗаполнитьБанковскиеСчетаШапкиПоМетаданным\(Док,\s*БанковскийСчетСсылка\)/u);
+  assert.equal(
+    bsl.includes('ЗаполнитьБанковскиеСчетаШапкиПоМетаданным'),
+    false,
+    'Blind ЗаполнитьБанковскиеСчетаШапкиПоМетаданным must be deleted in 3.0.35.27'
+  );
   assert.match(bsl, /Организация\.ОсновнойБанковскийСчет/u);
   assert.match(bsl, /ИЗ\s+Справочник\.БанковскиеСчета\s+КАК\s+БС\s+ГДЕ\s+БС\.Владелец\s*=\s*&Организация/u);
   assert.match(bsl, /ВЫБРАТЬ\s+ПЕРВЫЕ\s+\d+\s+Док\.СчетОрганизации\s+КАК\s+СчетОрганизации[^"]*ИЗ\s+Документ\.СписаниеСРасчетногоСчета/u);
-  assert.match(bsl, /ЗаполнитьБанковскиеСчетаШапкиПоМетаданным\(ДокОбъект,\s*БанкСчетОргС\)/u);
-  assert.match(bsl, /ЗаполнитьБанковскиеСчетаШапкиПоМетаданным\(ДокОбъект,\s*БанкСчетОргП\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СчетОрганизации",\s*БанкСчетОргС\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СчетОрганизации",\s*БанкСчетОргП\)/u);
   assert.match(bsl, /Функция\s+НайтиСчетСДефолтом\(/u);
   assert.match(bsl, /Функция\s+ИзвлечьКоррСчетБанкаКассыИзJSON\(/u);
   assert.match(bsl, /Процедура\s+ЗаполнитьСубконтоШапкиБанкаКассы\(/u);
@@ -510,6 +513,10 @@ test('generateBslLoader: produces syntactically balanced 1C 8.3 BSL code with ze
       'Год',
       'Месяц',
       'День',
+      'ДеньНедели',
+      'Час',
+      'Минута',
+      'Секунда',
       'ДобавитьМесяц',
       'НачалоДня',
       'КонецДня',
@@ -520,11 +527,15 @@ test('generateBslLoader: produces syntactically balanced 1C 8.3 BSL code with ze
       'СтрДлина',
       'СтрЗаменить',
       'Лев',
+      'Прав',
       'Сред',
       'НРег',
       'ВРег',
       'Найти',
       'Окр',
+      'Цел',
+      'Макс',
+      'Мин',
       'ЗначениеЗаполнено',
       'ОписаниеОшибки',
       'ВызватьИсключение',
