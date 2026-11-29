@@ -394,14 +394,45 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   // 5. v6 Month-Closing Guarantee Blocks (Blocks 1–5)
   // =========================================================================
 
-  // 5.1 Block 1 — Catalog Auto-Healer Before Loading (СтатьиЗатрат ВидРасходовНУ + Service Nomenclature folder "Услуги")
-  assert.match(bsl, /Функция\s+ВылечитьСправочникСтатьиЗатратПередЗагрузкой\(\)/u);
+  // 5.1 Block 1 — Catalog Auto-Healer Before Loading (СтатьиЗатрат ВидРасходовНУ + Service Nomenclature folder "Услуги" + ZERO ТранспортныеРасходы assignment)
+  assert.match(bsl, /Функция\s+ВылечитьСправочникСтатьиЗатратПередЗагрузкой\(/u);
+  assert.match(bsl, /Функция\s+ЕстьПроводкиПоСчету4401\(/u);
   assert.match(bsl, /Функция\s+ОпределитьВидРасходовНУПоНаименованию\(/u);
   assert.match(bsl, /ВидДеятельностиДляНалоговогоУчетаЗатрат/u);
   assert.match(bsl, /Перечисления\.ВидыРасходовНУ\.ПрочиеРасходы/u);
   assert.match(bsl, /Функция\s+НайтиИлиСоздатьГруппуУслугиНоменклатуры\(\)/u);
   assert.match(bsl, /Функция\s+ГарантироватьНоменклатуруУслуги\(/u);
   assert.match(bsl, /Справочники\.Номенклатура\.СоздатьГруппу\(\)/u);
+
+  // Strict guarantee: ВидыРасходовНУ.ТранспортныеРасходы is NEVER returned or assigned when creating/healing СтатьиЗатрат,
+  // and IS detected + healed by ВылечитьСправочникСтатьиЗатратПередЗагрузкой / НайтиИлиСоздатьСтатьюЗатрат + audited in ПроверитьГотовностьКЗакрытиюМесяца
+  const mapNuIdx = bsl.indexOf('Функция ОпределитьВидРасходовНУПоНаименованию(');
+  const mapNuBody = bsl.slice(mapNuIdx, bsl.indexOf('КонецФункции', mapNuIdx));
+  assert.equal(
+    mapNuBody.includes('ТранспортныеРасходы'),
+    false,
+    'ОпределитьВидРасходовНУПоНаименованию must NEVER return ТранспортныеРасходы'
+  );
+  assert.match(mapNuBody, /Найти\(НРегСт,\s*"материал"\)\s*>\s*0[\s\S]*?Возврат\s+Перечисления\.ВидыРасходовНУ\.МатериальныеРасходы/u);
+  assert.match(mapNuBody, /Найти\(НРегСт,\s*"доставк"\)\s*>\s*0\s+Или\s+Найти\(НРегСт,\s*"транспорт"\)\s*>\s*0[\s\S]*?Возврат\s+Перечисления\.ВидыРасходовНУ\.ПрочиеРасходы/u);
+
+  const transpLines = bsl.split('\n').filter((line) => line.includes('ТранспортныеРасходы') && !line.trimStart().startsWith('//'));
+  assert.ok(transpLines.length >= 3, 'BSL must contain read/comparison checks for existing ТранспортныеРасходы items');
+  for (const tLine of transpLines) {
+    assert.equal(
+      /Возврат[^\n]*ТранспортныеРасходы|УстановитьЕслиЕсть\([^\n]*ТранспортныеРасходы|\.ВидРасходовНУ\s*=\s*Перечисления\.ВидыРасходовНУ\.ТранспортныеРасходы\s*;/u.test(tLine),
+      false,
+      `BSL must NEVER assign ВидыРасходовНУ.ТранспортныеРасходы: ${tLine}`
+    );
+    assert.match(
+      tLine,
+      /ЗНАЧЕНИЕ\(Перечисление\.ВидыРасходовНУ\.ТранспортныеРасходы\)|=\s*Перечисления\.ВидыРасходовНУ\.ТранспортныеРасходы\s+(И|Тогда)/u,
+      `Every ТранспортныеРасходы reference in BSL must be a read-only predicate: ${tLine}`
+    );
+  }
+  assert.match(bsl, /СЗ\.ВидРасходовНУ = ЗНАЧЕНИЕ\(Перечисление\.ВидыРасходовНУ\.ТранспортныеРасходы\)/u);
+  assert.match(bsl, /СтрЛек\.ВидРасходовНУ = Перечисления\.ВидыРасходовНУ\.ТранспортныеРасходы И НЕ ЕстьСчет4401/u);
+  assert.match(bsl, /\[АУДИТ ЗАКРЫТИЯ\] ОШИБКА: транспортные расходы на производственном счете/u);
 
   // 5.2 Block 2 — Ironclad Analytics on 20.01, 23, 25, 26, 44.01, 44.02 + Monthly NomenclatureGroup Sync
   assert.equal(hasHeaderAttr('ТребованиеНакладная', 'СчетаУчетаЗатратВТаблице'), true);
