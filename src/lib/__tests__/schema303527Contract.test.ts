@@ -363,8 +363,9 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v7'), false, 'Old v7 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v8'), false, 'Old v8 stamp must not remain in BSL');
-  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v9'));
-  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v9 must appear in form log');
+  assert.equal(bsl.includes('bp30-schema-303527-v9'), false, 'Old v9 stamp must not remain in BSL');
+  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v10'));
+  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v10 must appear in form log');
   for (const sLine of stampLines) {
     assert.match(
       sLine,
@@ -372,7 +373,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
-  assert.equal(serializedPkg.includes('bp30-schema-303527-v9'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v10'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v9'), false, 'Package_1C.json must never contain v9 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v8'), false, 'Package_1C.json must never contain v8 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v7'), false, 'Package_1C.json must never contain v7 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v6'), false, 'Package_1C.json must never contain v6 build stamp');
@@ -817,6 +819,69 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(addMovFnBody, /СчетВедетНалоговыйУчет\(КодКтСтр\)/u);
   assert.match(addMovFnBody, /\[ОПЕРАЦИЯ БУХ НУ\] Ошибка заполнения СуммаНУ\/ПР/u);
   assert.match(bsl, /Процедура ВылечитьНулевыеСуммыНУВОперацияхБухПериода\(/u);
+
+  // =========================================================================
+  // 9. v10 Bank/Cash Non-Empty РасшифровкаПлатежа + Live 76.09 Kopeck Sync + [ОШИБКА 0 ПРОВОДОК] Guard
+  // =========================================================================
+  // 9.1 УстановитьКоррСчетБанкаКассыПоМетаданным populates СтрКоррК fields (СчетРасчетов, СчетУчетаРасчетовСКонтрагентом, СчетКредита/СчетДебета, СуммаПлатежа, СуммаВзаиморасчетов, СтатьяДвиженияДенежныхСредств)
+  const setCorrFnIdx = bsl.indexOf('Процедура УстановитьКоррСчетБанкаКассыПоМетаданным(');
+  const setCorrFnBody = bsl.slice(setCorrFnIdx, bsl.indexOf('КонецПроцедуры', setCorrFnIdx));
+  assert.match(setCorrFnBody, /СтрКоррК\s*=\s*ДокОбъект\.РасшифровкаПлатежа\.Добавить\(\);/u);
+  assert.match(setCorrFnBody, /УстановитьЕслиЕсть\(СтрКоррК,\s*"СчетРасчетов",\s*СчетКоррСсылка\)/u);
+  assert.match(setCorrFnBody, /УстановитьЕслиЕсть\(СтрКоррК,\s*"СчетУчетаРасчетовСКонтрагентом",\s*СчетКоррСсылка\)/u);
+  assert.match(setCorrFnBody, /УстановитьЕслиЕсть\(СтрКоррК,\s*"СчетКредита",\s*СчетКоррСсылка\)/u);
+  assert.match(setCorrFnBody, /УстановитьЕслиЕсть\(СтрКоррК,\s*"СчетДебета",\s*СчетКоррСсылка\)/u);
+  assert.match(setCorrFnBody, /УстановитьЕслиЕсть\(СтрКоррК,\s*"СуммаПлатежа",\s*СуммаОперации\)/u);
+  assert.match(setCorrFnBody, /УстановитьЕслиЕсть\(СтрКоррК,\s*"СуммаВзаиморасчетов",\s*СуммаОперации\)/u);
+  assert.match(setCorrFnBody, /УстановитьЕслиЕсть\(СтрКоррК,\s*"СтатьяДвиженияДенежныхСредств",\s*СтатьяДДССсылка\)/u);
+
+  // 9.2 ПоступлениеНаРасчетныйСчет (ПрочееПоступление) & СписаниеСРасчетногоСчета (ПрочееСписание) pass ЗаполнятьСтрокуТЧКассы = Истина and never clear РасшифровкаПлатежа afterward
+  const pnrsIdx = bsl.indexOf('ИначеЕсли ВидМета = "ПоступлениеНаРасчетныйСчет" Тогда');
+  const ssrsIdx = bsl.indexOf('ИначеЕсли ВидМета = "СписаниеСРасчетногоСчета" Тогда', pnrsIdx);
+  const cashBranchIdx = bsl.indexOf('ИначеЕсли ВидМета = "ПриходныйКассовыйОрдер"', ssrsIdx);
+  const pnrsBody = bsl.slice(pnrsIdx, ssrsIdx);
+  const ssrsBody = bsl.slice(ssrsIdx, cashBranchIdx);
+
+  const pnrsCallIdx = pnrsBody.indexOf(
+    'УстановитьКоррСчетБанкаКассыПоМетаданным(ДокОбъект, СчПрочП, Истина, Истина, СуммаШапки, СтатьяДДСП, ПодразделениеОрг)'
+  );
+  assert.ok(pnrsCallIdx > 0, 'ПрочееПоступление must call УстановитьКоррСчетБанкаКассыПоМетаданным with 4th arg = Истина');
+  assert.equal(
+    pnrsBody.indexOf('РасшифровкаПлатежа.Очистить()', pnrsCallIdx),
+    -1,
+    'ПрочееПоступление must NEVER clear РасшифровкаПлатежа after УстановитьКоррСчетБанкаКассыПоМетаданным'
+  );
+  assert.match(pnrsBody, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СубконтоКт1",\s*КонтрСсылка\)/u);
+  assert.match(pnrsBody, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СубконтоКт2",\s*ДогСсылка\)/u);
+  assert.match(pnrsBody, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СубконтоКт3",\s*Неопределено\)/u);
+  assert.match(pnrsBody, /СтрВексП\s*=\s*ДокОбъект\.РасшифровкаПлатежа\[0\];/u);
+  assert.match(pnrsBody, /УстановитьЕслиЕсть\(СтрВексП,\s*"СубконтоКт1",\s*КонтрСсылка\)/u);
+  assert.match(pnrsBody, /УстановитьЕслиЕсть\(СтрВексП,\s*"СубконтоКт2",\s*ДогСсылка\)/u);
+  assert.match(pnrsBody, /УстановитьЕслиЕсть\(СтрВексП,\s*"СубконтоКт3",\s*Неопределено\)/u);
+  assert.match(
+    pnrsBody,
+    /ИЗ РегистрБухгалтерии\.Хозрасчетный\.Остатки\(&ГраницаОст,\s*Счет\s*=\s*&Счет7609,\s*,\s*Организация\s*=\s*&Организация\s+И\s+Субконто1\s*=\s*&Контрагент\)/u
+  );
+  assert.match(pnrsBody, /Если\s+ЖивОст76Векс\s*>\s*0\.01\s+И\s+РазнОст76\s*<\s*1\s+Тогда[\s\S]*?СуммаШапки\s*=\s*ЖивОст76Векс;/u);
+
+  const ssrsCallIdx = ssrsBody.indexOf(
+    'УстановитьКоррСчетБанкаКассыПоМетаданным(ДокОбъект, СчПрочС, Ложь, Истина, СуммаШапки, СтатьяДДСС, ПодразделениеОрг)'
+  );
+  assert.ok(ssrsCallIdx > 0, 'ПрочееСписание must call УстановитьКоррСчетБанкаКассыПоМетаданным with 4th arg = Истина');
+  assert.equal(
+    ssrsBody.indexOf('РасшифровкаПлатежа.Очистить()', ssrsCallIdx),
+    -1,
+    'ПрочееСписание must NEVER clear РасшифровкаПлатежа after УстановитьКоррСчетБанкаКассыПоМетаданным'
+  );
+
+  // 9.3 Post-conduct zero-movement guard [ОШИБКА 0 ПРОВОДОК] in СоздатьНативныйДокумент1С
+  const createNativeIdx = bsl.indexOf('Функция СоздатьНативныйДокумент1С(');
+  const createNativeBody = bsl.slice(createNativeIdx, bsl.indexOf('КонецФункции', createNativeIdx));
+  assert.match(
+    createNativeBody,
+    /ДокОбъект\.Записать\(РежимЗаписиДокумента\.Проведение\);[\s\S]*?ВЫБРАТЬ ПЕРВЫЕ 1 Сумма ИЗ РегистрБухгалтерии\.Хозрасчетный ГДЕ Регистратор = &Ссылка[\s\S]*?\[ОШИБКА 0 ПРОВОДОК\]/u
+  );
 });
+
 
 
