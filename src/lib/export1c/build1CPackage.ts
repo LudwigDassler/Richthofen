@@ -1711,6 +1711,50 @@ export function build1CTransferPackage(
       .replace(/\s+/g, ' ')
       .trim();
 
+  // Pre-scan monthly primary NomenclatureGroup so 20.01 direct costs, ИнвентаризацияНЗП, and 90.01.1 revenue
+  // within the same month share a consistent NomenclatureGroup and never leave unclosed 20.01 balances
+  const monthlyPrimaryNomGroup = new Map<string, string>();
+  const monthlyRevenueOrWipGroups = new Map<string, string[]>();
+  const monthlyCost20Groups = new Map<string, string[]>();
+  for (const { op } of indexedOps) {
+    const ym = (op.date || periodFrom).slice(0, 7);
+    if (!ym || ym.length < 7) continue;
+    const { metaType1C: preMeta } = resolveMetaTypeAndStrategy(op);
+    const rawExplicitGrp = (op.nomenclatureGroupName || '').trim();
+    const mQuotedGrp = (op.description || '').match(/объект\p{L}*\s+[«"']([^»"']+)[»"']/iu);
+    const candGrp =
+      rawExplicitGrp && rawExplicitGrp !== 'Основная номенклатурная группа'
+        ? rawExplicitGrp
+        : mQuotedGrp
+          ? mQuotedGrp[1].trim()
+          : '';
+    if (!candGrp || candGrp === 'Основная номенклатурная группа') continue;
+    if (
+      preMeta === 'РеализацияТоваровУслуг' ||
+      preMeta === 'ОтчетПроизводстваЗаСмену' ||
+      preMeta === 'ИнвентаризацияНЗП' ||
+      op.entries.some((e) => e.credit.startsWith('90.01'))
+    ) {
+      const arr = monthlyRevenueOrWipGroups.get(ym) ?? [];
+      if (!arr.some((g) => g.toLowerCase() === candGrp.toLowerCase())) arr.push(candGrp);
+      monthlyRevenueOrWipGroups.set(ym, arr);
+    } else if (op.costAccount === '20.01' || op.entries.some((e) => e.debit === '20.01')) {
+      const arr = monthlyCost20Groups.get(ym) ?? [];
+      if (!arr.some((g) => g.toLowerCase() === candGrp.toLowerCase())) arr.push(candGrp);
+      monthlyCost20Groups.set(ym, arr);
+    }
+  }
+  const allYmKeys = new Set([...monthlyRevenueOrWipGroups.keys(), ...monthlyCost20Groups.keys()]);
+  for (const ym of allYmKeys) {
+    const revGrps = monthlyRevenueOrWipGroups.get(ym) ?? [];
+    const costGrps = monthlyCost20Groups.get(ym) ?? [];
+    if (revGrps.length === 1) {
+      monthlyPrimaryNomGroup.set(ym, revGrps[0]);
+    } else if (revGrps.length === 0 && costGrps.length === 1) {
+      monthlyPrimaryNomGroup.set(ym, costGrps[0]);
+    }
+  }
+
   indexedOps.forEach(({ op }, seqIdx) => {
     const { metaType1C, executionStrategy, operationKind1C } = resolveMetaTypeAndStrategy(op);
     const opDate = op.date || periodFrom;
@@ -2002,10 +2046,22 @@ export function build1CTransferPackage(
 
     // Build rows for multi-item and single-item tabular documents
     const rows: PackageDocumentRow1C[] = [];
+    const explicitOpNomGroup = (op.nomenclatureGroupName || '').trim();
+    const monthSyncNomGroup = monthlyPrimaryNomGroup.get(opDate.slice(0, 7)) || '';
     const defaultNomGroup =
-      (op.nomenclatureGroupName && op.nomenclatureGroupName.trim()) ||
+      (explicitOpNomGroup && explicitOpNomGroup !== 'Основная номенклатурная группа'
+        ? explicitOpNomGroup
+        : '') ||
+      monthSyncNomGroup ||
+      explicitOpNomGroup ||
       'Основная номенклатурная группа';
-    const defaultExpenseItem = op.expenseItemName || 'Материальные расходы';
+    const defaultExpenseItem =
+      op.expenseItemName &&
+      !(metaType1C === 'ТребованиеНакладная' && op.expenseItemName === 'Материальные расходы')
+        ? op.expenseItemName
+        : metaType1C === 'ТребованиеНакладная'
+          ? 'Списание материалов'
+          : op.expenseItemName || 'Материальные расходы';
 
     if (metaType1C === 'НачислениеЗарплаты' && op.payrollStaffSummary && op.payrollStaffSummary.length > 0) {
       for (const staff of op.payrollStaffSummary) {
@@ -2743,7 +2799,11 @@ export function build1CTransferPackage(
           vatAccount: '',
           account: r.account.startsWith('10.') ? r.account : woPrimary.credit || '10.08',
           costAccount: woPrimary.debit || '20.01',
-          nomenclatureGroup: woNomGroup,
+          nomenclatureGroup:
+            woNomGroup && woNomGroup !== 'Основная номенклатурная группа'
+              ? woNomGroup
+              : defaultNomGroup,
+          expenseItem: 'Списание материалов',
         };
       });
       documents.push({
@@ -2851,13 +2911,13 @@ export function build1CTransferPackage(
   };
 
   for (const nom of nomMap.values()) {
-    nom.defaultAccount = normalizeAccount303527(nom.defaultAccount);
+    nom.account = normalizeAccount303527(nom.account);
   }
   for (const os of osMap.values()) {
     os.costAccount = normalizeAccount303527(os.costAccount);
   }
   for (const rbp of rpbMap.values()) {
-    rbp.writeOffAccount = normalizeAccount303527(rbp.writeOffAccount);
+    rbp.costAccount = normalizeAccount303527(rbp.costAccount);
   }
   for (const emp of empMap.values()) {
     emp.costAccount = normalizeAccount303527(emp.costAccount);

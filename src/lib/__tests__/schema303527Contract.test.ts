@@ -359,8 +359,9 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Удержано",\s*ИтогУдержано\)/u);
 
   // 4.5 Build stamp in form log ONLY & Stealth Mode (Комментарий = "")
-  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v5'));
-  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v5 must appear in form log');
+  assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 stamp must not remain in BSL');
+  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v6'));
+  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v6 must appear in form log');
   for (const sLine of stampLines) {
     assert.match(
       sLine,
@@ -368,9 +369,10 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v6'), false, 'Package_1C.json must never contain build stamp');
   assert.equal(/УстановитьЕслиЕсть\([^,]+,\s*"Комментарий",\s*"[^"]+"/u.test(bsl), false, 'Never write non-empty string literals into Комментарий');
 
-  // 4.6 Compatibility 8.3.4 & Balanced BSL AST blocks + zero Пока loops
+  // 4.6 Compatibility 8.3.4 & Balanced BSL AST blocks + zero Пока loops + zero constructor chains
   const cleanBsl = bsl
     .split('\n')
     .map((line) => (line.trimStart().startsWith('//') ? '' : line.replace(/"(?:""|[^"])*"/g, '""').replace(/\/\/.*$/, '')))
@@ -384,5 +386,96 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(countKw('Попытка'), countKw('КонецПопытки'));
   assert.equal(countKw('Пока'), 0, 'Zero Пока loops allowed');
   assert.equal(bsl.includes('.Выбрать('), false, 'Zero .Выбрать() calls allowed in BSL');
+  assert.equal(/\(\s*Новый\s+[^)]+\)\s*\./u.test(cleanBsl), false, 'Zero (Новый ...).Метод() chains allowed in 8.3.4');
+  assert.equal(/Новый\s+[\p{L}\p{N}_]+\s*\([^)]*\)\s*\./u.test(cleanBsl), false, 'Zero Новый Тип(...).Метод() chains allowed in 8.3.4');
   assert.equal(/СтрРазделить\(|СтрСоединить\(|Асинх\s/u.test(cleanBsl), false, 'Must preserve 8.3.4 compatibility (no 8.3.6+ built-ins)');
+
+  // =========================================================================
+  // 5. v6 Month-Closing Guarantee Blocks (Blocks 1–5)
+  // =========================================================================
+
+  // 5.1 Block 1 — Catalog Auto-Healer Before Loading (СтатьиЗатрат ВидРасходовНУ + Service Nomenclature folder "Услуги")
+  assert.match(bsl, /Функция\s+ВылечитьСправочникСтатьиЗатратПередЗагрузкой\(\)/u);
+  assert.match(bsl, /Функция\s+ОпределитьВидРасходовНУПоНаименованию\(/u);
+  assert.match(bsl, /ВидДеятельностиДляНалоговогоУчетаЗатрат/u);
+  assert.match(bsl, /Перечисления\.ВидыРасходовНУ\.ПрочиеРасходы/u);
+  assert.match(bsl, /Функция\s+НайтиИлиСоздатьГруппуУслугиНоменклатуры\(\)/u);
+  assert.match(bsl, /Функция\s+ГарантироватьНоменклатуруУслуги\(/u);
+  assert.match(bsl, /Справочники\.Номенклатура\.СоздатьГруппу\(\)/u);
+
+  // 5.2 Block 2 — Ironclad Analytics on 20.01, 23, 25, 26, 44.01, 44.02 + Monthly NomenclatureGroup Sync
+  assert.equal(hasHeaderAttr('ТребованиеНакладная', 'СчетаУчетаЗатратВТаблице'), true);
+  assert.equal(hasTableCol('ТребованиеНакладная', 'Материалы', 'ОтражениеВУСН'), true);
+  assert.equal(hasTableCol('ПоступлениеТоваровУслуг', 'Услуги', 'ОтражениеВУСН'), true);
+  assert.equal(hasTableCol('АвансовыйОтчет', 'Прочее', 'ОтражениеВУСН'), true);
+  assert.equal(bsl.includes('ОтражениеРасходовВУСН'), false, 'Non-existent ОтражениеРасходовВУСН must never appear in 3.0.35.27 BSL');
+  assert.match(bsl, /Перечисления\.ОтражениеВУСН\.Принимаются/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СчетаУчетаЗатратВТаблице",\s*Истина\)/u);
+  assert.match(bsl, /"Списание материалов"/u);
+  assert.match(bsl, /Процедура\s+ЗаполнитьСубконтоСтрокиУслугПТУ\(/u);
+  assert.match(bsl, /Функция\s+ОпределитьСогласованнуюНоменклатурнуюГруппуМесяца\(/u);
+
+  // Verify April 2026 Package_1C.json synchronizes 20.01 direct costs and 90.01.1 revenue on the same monthly nomenclatureGroup
+  const aprilSalesDocs = pkg.documents.filter(
+    (d) => d.date >= '2026-04-01' && d.date <= '2026-04-30' && d.metaType1C === 'РеализацияТоваровУслуг'
+  );
+  assert.ok(aprilSalesDocs.length >= 1, 'Expected April 2026 РеализацияТоваровУслуг');
+  const aprilTargetNg = aprilSalesDocs[0].rows[0]?.nomenclatureGroup || '';
+  assert.equal(aprilTargetNg, 'Реконструкция кровли', 'April 2026 revenue nomenclatureGroup must be Реконструкция кровли');
+  const april2001Docs = pkg.documents.filter(
+    (d) =>
+      d.date >= '2026-04-01' &&
+      d.date <= '2026-04-30' &&
+      d.executionStrategy === 'native' &&
+      (d.header.debitAccount === '20.01' || d.rows.some((r) => r.costAccount === '20.01' || r.account === '20.01'))
+  );
+  assert.ok(april2001Docs.length >= 1, 'Expected April 2026 native 20.01 cost documents');
+  for (const d20 of april2001Docs) {
+    for (const r of d20.rows) {
+      if (r.costAccount === '20.01' || r.account === '20.01') {
+        assert.equal(
+          r.nomenclatureGroup,
+          aprilTargetNg,
+          `April 20.01 row in ${d20.metaType1C} (${d20.date}) must synchronize nomenclatureGroup="${aprilTargetNg}"`
+        );
+      }
+    }
+  }
+  for (const tn of pkg.documents.filter((d) => d.metaType1C === 'ТребованиеНакладная')) {
+    for (const r of tn.rows) {
+      assert.ok(r.expenseItem && r.expenseItem.length > 0, `ТребованиеНакладная row on ${tn.date} must specify expenseItem`);
+      assert.ok(r.nomenclatureGroup && r.nomenclatureGroup.length > 0, `ТребованиеНакладная row on ${tn.date} must specify nomenclatureGroup`);
+    }
+  }
+
+  // 5.3 Block 3 — Reference ОперацияБух (76.09 -> 91.01) & ПоступлениеНаРасчетныйСчет (51 <- 76.09) for Promissory Note Interest
+  assert.match(bsl, /Функция\s+НайтиКонтрагентаИДоговорВекселя\(/u);
+  assert.match(bsl, /Функция\s+НайтиСтатьюПрочиеВнереализационныеДоходыРасходыНУ\(/u);
+  assert.match(bsl, /"00-000020"/u);
+  assert.match(bsl, /ИнфоВексБанк\s*=\s*НайтиКонтрагентаИДоговорВекселя\(/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СубконтоКт1",\s*КонтрСсылка\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СубконтоКт2",\s*ДогСсылка\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СубконтоКт3",\s*Неопределено\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Субконто"\s*\+\s*ПрефиксСтороны\s*\+\s*"1",\s*Неопределено\)/u);
+
+  // 5.4 Block 4 — Ironclad Purchase Book Timing (18:00:00) & Read-Only Pre-Closing Diagnostics (Button 3)
+  const slotFnIdx = bsl.indexOf('Функция ПолучитьДатуВремяСлотаДокумента(');
+  const slotFnBody = bsl.slice(slotFnIdx, bsl.indexOf('КонецФункции', slotFnIdx));
+  assert.match(
+    slotFnBody,
+    /ВидСтр\s*=\s*"ФормированиеЗаписейКнигиПокупок"[\s\S]*?Возврат\s+Дата\(ГД,\s*МД,\s*ДД,\s*18,\s*0,\s*0\)/u,
+    'ФормированиеЗаписейКнигиПокупок slot must be 18:00:00 (after 14:00 sales, 15:00 SF, 17:00 WIP/manual ops)'
+  );
+  assert.match(
+    bsl,
+    /ДатаСлотКП\s*=\s*Дата\(Год\(КонМесКП\),\s*Месяц\(КонМесКП\),\s*День\(КонМесКП\),\s*18,\s*0,\s*0\)/u,
+    'СоздатьФормированиеЗаписейКнигиПокупокЗаМесяц must stamp 18:00:00 on the last day of the month'
+  );
+  assert.match(bsl, /3\. Проверить ошибки закрытия месяца/u);
+  assert.match(bsl, /Процедура\s+ПроверитьОшибкиЗакрытияМесяцаНаКлиенте\(Команда\)/u);
+  assert.match(bsl, /Процедура\s+ПроверитьОшибкиЗакрытияМесяцаНаСервере\(\)/u);
+  assert.match(bsl, /Функция\s+ПроверитьГотовностьКЗакрытиюМесяца\(ОргСсылка,\s*НачПериодаАудита,\s*КонПериодаАудита,\s*ПроверятьРеглОперации\s*=\s*Ложь\)/u);
+  assert.match(bsl, /ИЗ РегистрБухгалтерии\.Хозрасчетный\.ДвиженияССубконто/u);
+  assert.match(bsl, /\[АУДИТ ЗАКРЫТИЯ\]\s*OK/u);
+  assert.match(bsl, /\[ЗАТРАТЫ 20\.01\]/u);
 });
