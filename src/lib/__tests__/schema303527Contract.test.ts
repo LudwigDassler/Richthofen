@@ -362,8 +362,9 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v7'), false, 'Old v7 stamp must not remain in BSL');
-  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v8'));
-  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v8 must appear in form log');
+  assert.equal(bsl.includes('bp30-schema-303527-v8'), false, 'Old v8 stamp must not remain in BSL');
+  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v9'));
+  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v9 must appear in form log');
   for (const sLine of stampLines) {
     assert.match(
       sLine,
@@ -371,7 +372,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
-  assert.equal(serializedPkg.includes('bp30-schema-303527-v8'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v9'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v8'), false, 'Package_1C.json must never contain v8 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v7'), false, 'Package_1C.json must never contain v7 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v6'), false, 'Package_1C.json must never contain v6 build stamp');
   assert.equal(/УстановитьЕслиЕсть\([^,]+,\s*"Комментарий",\s*"[^"]+"/u.test(bsl), false, 'Never write non-empty string literals into Комментарий');
@@ -771,5 +773,50 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(auditFnBody, /ОШИБКА: транспортные расходы на производственном счете/u);
   assert.match(auditFnBody, /нулевая СуммаНУДт\/ПР\/ВР на счете 91\.02/u);
   assert.match(auditFnBody, /\[ЗАТРАТЫ 20\.01\]/u);
+
+  // =========================================================================
+  // 8. v9 Live April Audit Fixes: ZERO Число(Карта.Получить(...)) & Explicit СчетВедетНалоговыйУчет
+  // =========================================================================
+  // 8.1 Strict static ban on Число(<Идентификатор>.Получить( anywhere in generated .bsl
+  const unsafeNumberMapGetMatches = Array.from(
+    codeWithoutComments.matchAll(/Число\s*\(\s*[\p{L}\p{N}_]+\.Получить\s*\(/gu)
+  );
+  assert.equal(
+    unsafeNumberMapGetMatches.length,
+    0,
+    `Forbidden Число(<Карта>.Получить(...)) found in BSL (throws on Неопределено in 1C 8.3): ${unsafeNumberMapGetMatches.map((m) => m[0]).join(', ')}`
+  );
+  assert.match(bsl, /Число\(ПолучитьИзСоответствия\(КартаКт6202,/u);
+  assert.match(bsl, /Число\(ПолучитьИзСоответствия\(КартаИтог76АВ,/u);
+  assert.match(bsl, /Число\(ПолучитьИзСоответствия\(КартаОстатокКВычету76,/u);
+  assert.match(bsl, /Число\(ПолучитьИзСоответствия\(КартаДоходаСНачГода,/u);
+  assert.match(bsl, /Число\(ПолучитьИзСоответствия\(КартаИспИмущФЛ,/u);
+
+  // 8.2 СчетВедетНалоговыйУчет & ДобавитьОдноДвижениеОперацииБух (never rely on СчетДт.Налоговый / СчетКт.Налоговый)
+  const taxAccFnIdx = bsl.indexOf('Функция СчетВедетНалоговыйУчет(');
+  assert.ok(taxAccFnIdx >= 0, 'BSL must define Функция СчетВедетНалоговыйУчет(КодСчетаСтр)');
+  const taxAccFnBody = bsl.slice(taxAccFnIdx, bsl.indexOf('КонецФункции', taxAccFnIdx));
+  for (const taxPrefix of [
+    '01', '02', '04', '05', '08', '10', '20', '23', '25', '26',
+    '41', '43', '44', '58', '60', '62', '76', '90', '91', '94', '97',
+  ]) {
+    assert.match(taxAccFnBody, new RegExp(`Преф2\\s*=\\s*"${taxPrefix}"`, 'u'));
+  }
+  for (const nonTaxPrefix of ['50', '51', '52', '68', '69', '70', '75', '80', '99']) {
+    assert.match(taxAccFnBody, new RegExp(`Преф2\\s*=\\s*"${nonTaxPrefix}"`, 'u'));
+  }
+
+  const addMovFnIdx = bsl.indexOf('Процедура ДобавитьОдноДвижениеОперацииБух(');
+  const addMovFnBody = bsl.slice(addMovFnIdx, bsl.indexOf('КонецПроцедуры', addMovFnIdx));
+  assert.equal(
+    /\.Налоговый\b/u.test(addMovFnBody),
+    false,
+    'ДобавитьОдноДвижениеОперацииБух must NOT rely on СчетДт.Налоговый / СчетКт.Налоговый in 3.0.35.27'
+  );
+  assert.match(addMovFnBody, /СчетВедетНалоговыйУчет\(КодДтСтр\)/u);
+  assert.match(addMovFnBody, /СчетВедетНалоговыйУчет\(КодКтСтр\)/u);
+  assert.match(addMovFnBody, /\[ОПЕРАЦИЯ БУХ НУ\] Ошибка заполнения СуммаНУ\/ПР/u);
+  assert.match(bsl, /Процедура ВылечитьНулевыеСуммыНУВОперацияхБухПериода\(/u);
 });
+
 
