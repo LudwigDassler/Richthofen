@@ -283,11 +283,13 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.match(bsl, /ДобавитьМесяц\(НачалоМесяца\(МаксПериодБазы\),\s*1\)/u);
 
   // 2.6 Neutral build stamp ONLY in form log, never in documents
-  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v6/u);
+  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v7/u);
+  assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-may-fix-2'), false, 'Old build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-release-final-v3'), false, 'Old v3 build stamp must not remain in BSL');
-  assert.equal(serializedPkg.includes('bp30-schema-303527-v6'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v7'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v6'), false, 'Package_1C.json must never contain v6 build stamp');
 
   // =========================================================================
   // BLOCK 3: Full May–December 2026 Document Hardening

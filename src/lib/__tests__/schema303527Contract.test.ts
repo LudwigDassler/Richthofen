@@ -360,8 +360,9 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
 
   // 4.5 Build stamp in form log ONLY & Stealth Mode (Комментарий = "")
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 stamp must not remain in BSL');
-  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v6'));
-  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v6 must appear in form log');
+  assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 stamp must not remain in BSL');
+  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v7'));
+  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v7 must appear in form log');
   for (const sLine of stampLines) {
     assert.match(
       sLine,
@@ -369,7 +370,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
-  assert.equal(serializedPkg.includes('bp30-schema-303527-v6'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v7'), false, 'Package_1C.json must never contain build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v6'), false, 'Package_1C.json must never contain v6 build stamp');
   assert.equal(/УстановитьЕслиЕсть\([^,]+,\s*"Комментарий",\s*"[^"]+"/u.test(bsl), false, 'Never write non-empty string literals into Комментарий');
 
   // 4.6 Compatibility 8.3.4 & Balanced BSL AST blocks + zero Пока loops + zero constructor chains
@@ -391,12 +393,12 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(/СтрРазделить\(|СтрСоединить\(|Асинх\s/u.test(cleanBsl), false, 'Must preserve 8.3.4 compatibility (no 8.3.6+ built-ins)');
 
   // =========================================================================
-  // 5. v6 Month-Closing Guarantee Blocks (Blocks 1–5)
+  // 5. Month-Closing Guarantee Blocks (Blocks 1–5)
   // =========================================================================
 
   // 5.1 Block 1 — Catalog Auto-Healer Before Loading (СтатьиЗатрат ВидРасходовНУ + Service Nomenclature folder "Услуги" + ZERO ТранспортныеРасходы assignment)
   assert.match(bsl, /Функция\s+ВылечитьСправочникСтатьиЗатратПередЗагрузкой\(/u);
-  assert.match(bsl, /Функция\s+ЕстьПроводкиПоСчету4401\(/u);
+  assert.equal(bsl.includes('ЕстьПроводкиПоСчету4401'), false, 'Obsolete ЕстьПроводкиПоСчету4401 must be removed');
   assert.match(bsl, /Функция\s+ОпределитьВидРасходовНУПоНаименованию\(/u);
   assert.match(bsl, /ВидДеятельностиДляНалоговогоУчетаЗатрат/u);
   assert.match(bsl, /Перечисления\.ВидыРасходовНУ\.ПрочиеРасходы/u);
@@ -404,8 +406,6 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /Функция\s+ГарантироватьНоменклатуруУслуги\(/u);
   assert.match(bsl, /Справочники\.Номенклатура\.СоздатьГруппу\(\)/u);
 
-  // Strict guarantee: ВидыРасходовНУ.ТранспортныеРасходы is NEVER returned or assigned when creating/healing СтатьиЗатрат,
-  // and IS detected + healed by ВылечитьСправочникСтатьиЗатратПередЗагрузкой / НайтиИлиСоздатьСтатьюЗатрат + audited in ПроверитьГотовностьКЗакрытиюМесяца
   const mapNuIdx = bsl.indexOf('Функция ОпределитьВидРасходовНУПоНаименованию(');
   const mapNuBody = bsl.slice(mapNuIdx, bsl.indexOf('КонецФункции', mapNuIdx));
   assert.equal(
@@ -417,7 +417,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(mapNuBody, /Найти\(НРегСт,\s*"доставк"\)\s*>\s*0\s+Или\s+Найти\(НРегСт,\s*"транспорт"\)\s*>\s*0[\s\S]*?Возврат\s+Перечисления\.ВидыРасходовНУ\.ПрочиеРасходы/u);
 
   const transpLines = bsl.split('\n').filter((line) => line.includes('ТранспортныеРасходы') && !line.trimStart().startsWith('//'));
-  assert.ok(transpLines.length >= 3, 'BSL must contain read/comparison checks for existing ТранспортныеРасходы items');
+  assert.ok(transpLines.length >= 2, 'BSL must contain read/comparison checks for existing ТранспортныеРасходы items');
   for (const tLine of transpLines) {
     assert.equal(
       /Возврат[^\n]*ТранспортныеРасходы|УстановитьЕслиЕсть\([^\n]*ТранспортныеРасходы|\.ВидРасходовНУ\s*=\s*Перечисления\.ВидыРасходовНУ\.ТранспортныеРасходы\s*;/u.test(tLine),
@@ -426,12 +426,12 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
     );
     assert.match(
       tLine,
-      /ЗНАЧЕНИЕ\(Перечисление\.ВидыРасходовНУ\.ТранспортныеРасходы\)|=\s*Перечисления\.ВидыРасходовНУ\.ТранспортныеРасходы\s+(И|Тогда)/u,
+      /ЗНАЧЕНИЕ\(Перечисление\.ВидыРасходовНУ\.ТранспортныеРасходы\)|=\s*Перечисления\.ВидыРасходовНУ\.ТранспортныеРасходы(?:\s+(?:И|Тогда)|\)\s*;)/u,
       `Every ТранспортныеРасходы reference in BSL must be a read-only predicate: ${tLine}`
     );
   }
-  assert.match(bsl, /СЗ\.ВидРасходовНУ = ЗНАЧЕНИЕ\(Перечисление\.ВидыРасходовНУ\.ТранспортныеРасходы\)/u);
-  assert.match(bsl, /СтрЛек\.ВидРасходовНУ = Перечисления\.ВидыРасходовНУ\.ТранспортныеРасходы И НЕ ЕстьСчет4401/u);
+  assert.match(bsl, /ОбСЗ\.ВидРасходовНУ = Перечисления\.ВидыРасходовНУ\.ТранспортныеРасходы Тогда/u);
+  assert.match(bsl, /\[АВТОЛЕКАРЬ СЗ\]/u);
   assert.match(bsl, /\[АУДИТ ЗАКРЫТИЯ\] ОШИБКА: транспортные расходы на производственном счете/u);
 
   // 5.2 Block 2 — Ironclad Analytics on 20.01, 23, 25, 26, 44.01, 44.02 + Monthly NomenclatureGroup Sync
@@ -509,4 +509,213 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /ИЗ РегистрБухгалтерии\.Хозрасчетный\.ДвиженияССубконто/u);
   assert.match(bsl, /\[АУДИТ ЗАКРЫТИЯ\]\s*OK/u);
   assert.match(bsl, /\[ЗАТРАТЫ 20\.01\]/u);
+
+  // =========================================================================
+  // 6. v7 Full Line-by-Line Audit Verification (All 6 Mandatory Contract Gates)
+  // =========================================================================
+  const codeWithoutComments = bsl
+    .split('\n')
+    .map((line) => (line.trimStart().startsWith('//') ? '' : line.replace(/\/\/.*$/, '')))
+    .join('\n');
+
+  // 6.1 Static 1C Query Validator across ALL 1C queries in generateBslLoader.ts
+  const allStringLiterals = Array.from(codeWithoutComments.matchAll(/"((?:""|[^"])*)"/gu)).map((m) => m[1]);
+  const queryLiterals = allStringLiterals.filter((lit) =>
+    /(?:^\s*(?:\|\s*)?(?:ВЫБРАТЬ|ИЗ\s|ГДЕ\s|ЛЕВОЕ\s+СОЕДИНЕНИЕ|ВНУТРЕННЕЕ\s+СОЕДИНЕНИЕ|СГРУППИРОВАТЬ\s+ПО|УПОРЯДОЧИТЬ\s+ПО|ОБЪЕДИНИТЬ\s+ВСЕ))|(?:ИЗ\s+(?:Справочник|Документ|Регистр|План))/iu.test(
+      lit
+    )
+  );
+  assert.ok(queryLiterals.length >= 40, `Expected >= 40 1C query fragments, got ${queryLiterals.length}`);
+  assert.equal(codeWithoutComments.includes('ЗНАЧЕНИЕЗАПОЛНЕНО('), false, '1C query language does NOT have ЗНАЧЕНИЕЗАПОЛНЕНО');
+  for (const qLit of queryLiterals) {
+    assert.equal(
+      /(?:ЗНАЧЕНИЕЗАПОЛНЕНО|СОКРЛП|НРЕГ|ВРЕГ|СТРДЛИНА|ПУСТАЯСТРОКА)\s*\(/iu.test(qLit),
+      false,
+      `Forbidden BSL-only function found inside 1C query literal: ${qLit}`
+    );
+    assert.equal(
+      /(?:МАКСИМУМ|МИНИМУМ)\s*\([^)]*Субконто/iu.test(qLit),
+      false,
+      `Forbidden МАКСИМУМ/МИНИМУМ over composite Субконто found in 1C query: ${qLit}`
+    );
+    assert.equal(
+      /ПлановыеНачисления\.СрезПоследних\s*\([^)]*Организация/iu.test(qLit),
+      false,
+      `ПлановыеНачисления in 3.0.35.27 has NO Организация dimension: ${qLit}`
+    );
+  }
+  assert.equal(
+    /\b(?:Орг|ФЛ)\.ЭтоГруппа\b/u.test(codeWithoutComments),
+    false,
+    'Non-hierarchical Организации and ФизическиеЛица must NEVER be queried with .ЭтоГруппа'
+  );
+  assert.match(
+    bsl,
+    /Док\.ФизическоеЛицо[\s\S]*?Док\.Сумма[\s\S]*?Док\.Процент[\s\S]*?Док\.СпособРасчета[\s\S]*?Док\.ДатаДействия[\s\S]*?Док\.ДатаОкончания[\s\S]*?ИЗ Документ\.ИсполнительныйЛист КАК Док/u
+  );
+  assert.equal(/Док\.(?:ДействуетС|ДействуетПо)\b/u.test(codeWithoutComments), false, 'ИсполнительныйЛист does NOT have ДействуетС/ДействуетПо');
+
+  // 6.2 Static BSL Metadata Validator against schema_min.json (3.0.35.27)
+  for (const nonExistentMeta of [
+    'КлассификаторБанков',
+    'СпособыСписанияРасходовБудущихПериодов',
+    'ПорядокСписанияРасходовБудущихПериодов',
+    'ЦенаПлановая',
+    'ДатаПеревода',
+  ]) {
+    assert.equal(
+      codeWithoutComments.includes(nonExistentMeta),
+      false,
+      `Non-existent 3.0.35.27 metadata identifier "${nonExistentMeta}" must NOT appear in BSL code`
+    );
+  }
+  for (const enumMatch of codeWithoutComments.matchAll(/Перечислени(?:я|е)\.([\p{L}\p{N}_]+)\.([\p{L}\p{N}_]+)/gu)) {
+    const [, enumName, enumVal] = enumMatch;
+    if (enumVal === 'ПустаяСсылка' || enumVal === 'НайтиПоНаименованию' || enumVal === 'Индекс') continue;
+    if (schema.enums[enumName]) {
+      assert.ok(
+        schema.enums[enumName].includes(enumVal),
+        `BSL references Перечисления.${enumName}.${enumVal}, which does NOT exist in schema_min.json: [${schema.enums[enumName].join(', ')}]`
+      );
+    }
+  }
+  assert.match(bsl, /Справочники\.Банки/u);
+  assert.match(bsl, /СпособПризнанияРасходов/u);
+  assert.match(bsl, /Перечисления\.СпособыПризнанияРасходов\.ПоМесяцам/u);
+  assert.match(bsl, /Перечисления\.СпособыПризнанияРасходов\.ПоКалендарнымДням/u);
+  assert.match(bsl, /Функция\s+НайтиИлиСоздатьСпособОтраженияРасходовПоСчету\(/u);
+  assert.match(bsl, /Справочники\.СпособыОтраженияРасходовПоАмортизации/u);
+  assert.match(bsl, /Функция\s+РазбитьНаСловаДляПоискаОС\(/u);
+  assert.match(bsl, /Функция\s+СтрокиИмеютОбщееСловоИлиКореньОС\(/u);
+  assert.equal(hasTableCol('ОтчетПроизводстваЗаСмену', 'Продукция', 'ПлановаяСтоимость'), true);
+  assert.equal(hasTableCol('ОтчетПроизводстваЗаСмену', 'Продукция', 'Счет'), true);
+  assert.match(bsl, /УстановитьЕслиЕсть\(СтрПрод,\s*"ПлановаяСтоимость"/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(СтрПрод,\s*"Счет"/u);
+  assert.equal(hasHeaderAttr('КадровыйПеревод', 'ДатаНачала'), true);
+  assert.equal(hasHeaderAttr('КадровыйПеревод', 'ИзменитьПодразделениеИДолжность'), true);
+  assert.equal(hasHeaderAttr('КадровыйПеревод', 'ИзменитьНачисления'), true);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"ДатаНачала",\s*НачалоДня\(ДатаДок\)\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"ИзменитьПодразделениеИДолжность",\s*Истина\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"ИзменитьНачисления",\s*Истина\)/u);
+  assert.equal(hasHeaderAttr('ВозвратТоваровОтПокупателя', 'СчетУчетаНДС'), true);
+  assert.equal(hasTableCol('ВозвратТоваровОтПокупателя', 'Товары', 'Себестоимость'), true);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СчетУчетаНДС",\s*НайтиСчет\("19\.03"\)\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\([\p{L}\p{N}_]+,\s*"Себестоимость"/u);
+
+  // 6.3 UI Form Elements Check (all 4 buttons added on server form creation + Button 3 heals СтатьиЗатрат)
+  const formCreateIdx = bsl.indexOf('Процедура ПриСозданииНаСервере(');
+  const formCreateBody = bsl.slice(formCreateIdx, bsl.indexOf('КонецПроцедуры', formCreateIdx));
+  for (const btnElementName of [
+    'КнопкаВыгрузитьБазу0',
+    'КнопкаЗагрузитьПакет',
+    'КнопкаПроверитьЗакрытиеМесяца',
+    'КнопкаОчиститьЛог',
+  ]) {
+    assert.match(
+      formCreateBody,
+      new RegExp(`Элементы\\.Добавить\\("${btnElementName}",\\s*Тип\\("КнопкаФормы"\\)`, 'u'),
+      `ПриСозданииНаСервере must add form button element ${btnElementName}`
+    );
+  }
+  const checkCloseSrvIdx = bsl.indexOf('Процедура ПроверитьОшибкиЗакрытияМесяцаНаСервере()');
+  const checkCloseSrvBody = bsl.slice(checkCloseSrvIdx, bsl.indexOf('КонецПроцедуры', checkCloseSrvIdx));
+  assert.match(
+    checkCloseSrvBody,
+    /ВылечитьСправочникСтатьиЗатратПередЗагрузкой\(ОргПров\)/u,
+    'Button 3 server handler must heal СтатьиЗатрат before running pre-closing diagnostics'
+  );
+
+  // 6.4 Package_1C.json Full-Year Audit Contract (all 5 Part-2 fixes)
+  assert.equal(
+    pkg.organization.accountNumber,
+    '40702810955230152516',
+    'ООО «Завод» (ИНН 7810119529) must carry real settlement account 40702810955230152516'
+  );
+
+  // 02.07.2026 court penalty (7,000) & fine (3,000) with 91.02 -> ОперацияБух (manual_operation), while 05.11.2026 stays КорректировкаДолга
+  const jul02StabilityDocs = pkg.documents.filter(
+    (d) => d.date === '2026-07-02' && (Math.abs(d.header.amount - 7000) < 1 || Math.abs(d.header.amount - 3000) < 1)
+  );
+  assert.ok(jul02StabilityDocs.length >= 2, 'Expected 02.07.2026 court penalty (7,000) and fine (3,000) documents');
+  for (const dJul02 of jul02StabilityDocs) {
+    assert.equal(dJul02.metaType1C, 'ОперацияБух', '02.07.2026 penalty/fine with 91.* must route to ОперацияБух');
+    assert.equal(dJul02.executionStrategy, 'manual_operation');
+  }
+  const nov05DebtAdj = pkg.documents.find((d) => d.date === '2026-11-05' && Math.abs(d.header.amount - 15000) < 1);
+  assert.ok(nov05DebtAdj && nov05DebtAdj.metaType1C === 'КорректировкаДолга', '05.11.2026 60.01->62.01 offset must stay native КорректировкаДолга');
+  assert.match(bsl, /ПрКД91[\s\S]{0,220}?"91\."[\s\S]{0,160}?ВидМета\s*=\s*"ОперацияБух"/u);
+
+  // 17.07.2026 bank loan (4,000,000) -> ПАО «Банк Санкт-Петербург» (7831000027) + contract kind Прочее
+  const jul17LoanDoc = pkg.documents.find((d) => d.date === '2026-07-17' && Math.abs(d.header.amount - 4000000) < 1);
+  assert.ok(jul17LoanDoc, 'Expected 17.07.2026 4,000,000 ₽ bank loan receipt');
+  assert.ok(jul17LoanDoc.header.counterpartyKey.length > 0, '17.07.2026 loan must resolve counterpartyKey');
+  assert.ok(jul17LoanDoc.header.contractKey.length > 0, '17.07.2026 loan must resolve contractKey');
+  const loanCp = pkg.catalogs.counterparties.find((c) => c.key === jul17LoanDoc.header.counterpartyKey);
+  const loanCtr = pkg.catalogs.contracts.find((c) => c.key === jul17LoanDoc.header.contractKey);
+  assert.equal(loanCp?.inn, '7831000027');
+  assert.equal(loanCtr?.kind, 'Прочее');
+
+  // 31.05.2026 promissory note interest (7,898.63) -> ПАО «Банк Санкт-Петербург» (7831000027), ZERO "Эмитент векселя" in Package_1C.json
+  const may31InterestDoc = pkg.documents.find(
+    (d) => d.date === '2026-05-31' && d.metaType1C === 'ОперацияБух' && Math.abs(d.header.amount - 7898.63) < 0.5
+  );
+  assert.ok(may31InterestDoc, 'Expected 31.05.2026 promissory note interest ОперацияБух');
+  const may31Cp = pkg.catalogs.counterparties.find((c) => c.key === may31InterestDoc.header.counterpartyKey);
+  assert.equal(may31Cp?.inn, '7831000027', '31.05.2026 interest must bind to ПАО «Банк Санкт-Петербург» (7831000027)');
+  assert.equal(/Эмитент\s+векселя/iu.test(serializedPkg), false, 'Generic placeholder "Эмитент векселя" must NEVER appear in Package_1C.json');
+
+  // 10.06.2026 ООО «Мебельпроф» (15,000 on 10.09 + 12,500 write-off to 26) -> ПТУ + paired ПередачаМатериаловВЭксплуатацию (ПередачаИнвентаря)
+  const jun10Ptu = pkg.documents.find(
+    (d) => d.date === '2026-06-10' && d.metaType1C === 'ПоступлениеТоваровУслуг' && Math.abs(d.header.amount - 15000) < 1
+  );
+  const jun10Expl = pkg.documents.find(
+    (d) => d.date === '2026-06-10' && d.metaType1C === 'ПередачаМатериаловВЭксплуатацию' && Math.abs(d.header.amount - 12500) < 1
+  );
+  assert.ok(jun10Ptu, 'Expected 10.06.2026 ПоступлениеТоваровУслуг for 15,000 ₽');
+  assert.equal(
+    jun10Ptu.entries.some((e) => e.debit === '26' || e.debit.startsWith('МЦ')),
+    false,
+    '10.06.2026 ПТУ entries must not retain inline 26 or МЦ.04 write-off lines'
+  );
+  assert.ok(jun10Expl, 'Expected paired 10.06.2026 ПередачаМатериаловВЭксплуатацию for 12,500 ₽');
+  assert.equal(jun10Expl.header.operationKind1C, 'ПередачаИнвентаря');
+  assert.equal(jun10Expl.rows[0]?.account, '10.09');
+  assert.equal(jun10Expl.rows[0]?.costAccount, '26');
+  assert.match(bsl, /ИнвентарьИХозяйственныеПринадлежности/u);
+
+  // 6.5 PKO ПолучениеНаличныхВБанке Dual-Field Contract (Контрагент + СубконтоКт1)
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Контрагент",\s*БанкСчетПКО\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СубконтоКт1",\s*БанкСчетПКО\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ПКО,\s*"Контрагент",\s*ОсновнойБанковскийСчет\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ПКО,\s*"СубконтоКт1",\s*ОсновнойБанковскийСчет\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Контрагент",\s*БанкСчФинПКО\)/u);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СубконтоКт1",\s*БанкСчФинПКО\)/u);
+  assert.match(
+    bsl,
+    /Если\s+НЕ\s+ЗначениеЗаполнено\(ОбПКОПров\.Контрагент\)\s+Или\s+НЕ\s+ЗначениеЗаполнено\(ОбПКОПров\.СубконтоКт1\)\s+Тогда/u
+  );
+
+  // 6.6 СписаниеСРасчетногоСчета (ПеречислениеПодотчетномуЛицу -> ФизЛицо), ПТУ 76.09 + Auto-Payment, and НачислениеЗарплаты (26% ПФР + Вычеты + ЗакрытиеМесяца trigger)
+  const ssrsStartIdx = codeWithoutComments.indexOf('ИначеЕсли ВидМета = "СписаниеСРасчетногоСчета" Тогда');
+  const ssrsEndIdx = codeWithoutComments.indexOf('ИначеЕсли ВидМета = "ПриходныйКассовыйОрдер"', ssrsStartIdx);
+  const ssrsBlock = codeWithoutComments.slice(ssrsStartIdx, ssrsEndIdx);
+  assert.ok(ssrsBlock.length > 500, 'Expected СписаниеСРасчетногоСчета handler block');
+  assert.match(ssrsBlock, /УстановитьЕслиЕсть\(ДокОбъект,\s*"ФизЛицо",\s*СотрСтруктура\.ФизЛицо\)/u);
+  assert.equal(
+    /УстановитьЕслиЕсть\(ДокОбъект,\s*"Контрагент",\s*СотрСтруктура\.ФизЛицо\)/u.test(ssrsBlock),
+    false,
+    'СписаниеСРасчетногоСчета (ПеречислениеПодотчетномуЛицу) must set ФизЛицо, NEVER Контрагент = СотрСтруктура.ФизЛицо'
+  );
+  assert.match(bsl, /ЭтоПТУ7609\s*=\s*\(СокрЛП\(КодКтШапки\)\s*=\s*"76\.09"\)/u);
+  assert.match(bsl, /СоздатьСвязанноеСписаниеПриНемедленнойОплате\(/u);
+  const pfrFnIdx = bsl.indexOf('Функция ПолучитьСтавкуПФРБазы(');
+  const pfrFnBody = bsl.slice(pfrFnIdx, bsl.indexOf('КонецФункции', pfrFnIdx));
+  assert.match(pfrFnBody, /СтавкаПФР\s*=\s*26;/u, 'ПолучитьСтавкуПФРБазы must default to 26% for educational 1C:BP 3.0.35.27');
+  assert.match(bsl, /Функция\s+НайтиВидВычетаНДФЛПоКодуФНС\(/u);
+  assert.match(bsl, /ДокОбъект\.ПримененныеВычетыНаДетейИИмущественные\.Добавить\(\)/u);
+  assert.match(
+    bsl,
+    /Если\s+ВидОпРегл\s*=\s*"ЗакрытиеМесяца"[^\n]*Тогда[\s\S]{0,220}?ОбеспечитьНачислениеЗарплатыЗаМесяц\(/u
+  );
 });
+

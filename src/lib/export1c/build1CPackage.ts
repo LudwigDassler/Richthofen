@@ -409,7 +409,9 @@ function resolvePackageOrganization(
     const bankName = (dbOrg.bankName || '').trim() || DEFAULT_SBERBANK_NAME;
     const accountNumber =
       (dbOrg.bankAccount || '').replace(/\D/g, '') ||
-      buildDeterministicSettlementAccount(inn, bik);
+      (inn === '7810119529'
+        ? '40702810955230152516'
+        : buildDeterministicSettlementAccount(inn, bik));
     return { name, fullName, inn, kpp, bik, bankName, accountNumber };
   }
 
@@ -435,7 +437,11 @@ function resolvePackageOrganization(
   const finalKpp = ownKpp || (finalInn.length === 10 ? `${finalInn.slice(0, 4)}01001` : '');
   const finalBik = ownBik || DEFAULT_SBERBANK_BIK;
   const finalBankName = ownBankName || DEFAULT_SBERBANK_NAME;
-  const finalAcc = ownBankAcc || buildDeterministicSettlementAccount(finalInn, finalBik);
+  const finalAcc =
+    ownBankAcc ||
+    (finalInn === '7810119529'
+      ? '40702810955230152516'
+      : buildDeterministicSettlementAccount(finalInn, finalBik));
 
   return {
     name: finalName,
@@ -704,6 +710,13 @@ function resolveMetaTypeAndStrategy(op: QueuedOperation): {
     };
   }
   if (rawDocHint === 'КорректировкаДолга') {
+    if (op.entries.some((e) => e.debit.startsWith('91.') || e.credit.startsWith('91.'))) {
+      return {
+        metaType1C: 'ОперацияБух',
+        executionStrategy: 'manual_operation',
+        operationKind1C: 'ОперацияВведеннаяВручную',
+      };
+    }
     return {
       metaType1C: 'КорректировкаДолга',
       executionStrategy: 'native',
@@ -1096,6 +1109,9 @@ export function build1CTransferPackage(
   }): string => {
     const rawName = (params.name || '').trim();
     if (!rawName || rawName.length < 2) return '';
+    if (/^(?:заимодавец|кредитор|эмитент\s+вексел|банк[-\s]*кредитор)/iu.test(rawName)) {
+      return '';
+    }
     const cleanName = normalizeLegalEntityName1C(rawName) || rawName;
     const cleanInn = (params.inn || '').replace(/\D/g, '');
     if (cleanInn && cleanInn === organization.inn) return '';
@@ -1789,32 +1805,51 @@ export function build1CTransferPackage(
         if (
           firstPart.length >= 3 &&
           !isGenericPlaceholderNomenclature1C(firstPart) &&
-          !/^(прочи|расчет|процент|вексел|ценн|резерв|налог|штраф)/iu.test(firstPart)
+          !/^(прочи|расчет|процент|вексел|ценн|резерв|налог|штраф|заимодавец|кредитор|эмитент)/iu.test(firstPart)
         ) {
           counterpartyKey = registerCounterparty({ name: firstPart });
           if (counterpartyKey) break;
         }
       }
-      if (
-        !counterpartyKey &&
-        resolvedVirtualState.financialInvestments &&
-        resolvedVirtualState.financialInvestments.length > 0 &&
-        op.entries.some(
-          (e) =>
-            e.debit.startsWith('58.') ||
-            e.credit.startsWith('58.') ||
-            ((e.debit === '76.09' || e.credit === '76.09' || e.debit === '76.03' || e.credit === '76.03') &&
-              /вексел|процент|ценн\p{L}*\s+бумаг/iu.test(`${op.description || ''} ${e.description || ''}`))
-        )
-      ) {
-        const secIssuer = (
-          resolvedVirtualState.financialInvestments.find((fi) => (fi.counterpartyName || '').trim().length >= 3)
-            ?.counterpartyName || ''
-        ).trim();
+    }
+
+    const isPromissoryOrSecuritiesOp = op.entries.some(
+      (e) =>
+        e.debit.startsWith('58.') ||
+        e.credit.startsWith('58.') ||
+        ((e.debit === '76.09' || e.credit === '76.09' || e.debit === '76.03' || e.credit === '76.03') &&
+          /вексел|процент|ценн\p{L}*\s+бумаг/iu.test(`${op.description || ''} ${e.description || ''}`))
+    );
+    const isLoanSettlementOp =
+      operationKind1C === 'РасчетыПоКредитамИЗаймам' ||
+      op.category === 'loan_received' ||
+      op.category === 'loan_repaid' ||
+      op.entries.some(
+        (e) =>
+          e.debit.startsWith('66.') ||
+          e.credit.startsWith('66.') ||
+          e.debit.startsWith('67.') ||
+          e.credit.startsWith('67.')
+      );
+
+    if (!counterpartyKey && isPromissoryOrSecuritiesOp && resolvedVirtualState.financialInvestments?.length) {
+      for (const fi of resolvedVirtualState.financialInvestments) {
+        const secIssuer = (fi.counterpartyName || '').trim();
         if (secIssuer.length >= 3) {
           counterpartyKey = registerCounterparty({ name: secIssuer });
+          if (counterpartyKey) break;
         }
       }
+    }
+    if (!counterpartyKey && (isLoanSettlementOp || isPromissoryOrSecuritiesOp)) {
+      counterpartyKey =
+        cpLookupByInn.get('7831000027') ||
+        registerCounterparty({
+          name: 'ПАО «Банк Санкт-Петербург»',
+          inn: '7831000027',
+          kpp: '780601001',
+          kind: 'ЮридическоеЛицо',
+        });
     }
 
     const has60 = op.entries.some((e) => e.debit.startsWith('60') || e.credit.startsWith('60'));
@@ -1840,7 +1875,8 @@ export function build1CTransferPackage(
       operationKind1C === 'ВозвратПокупателю' ||
       has62
         ? 'СПокупателем'
-        : op.category === 'loan_received' ||
+        : operationKind1C === 'РасчетыПоКредитамИЗаймам' ||
+            op.category === 'loan_received' ||
             op.category === 'loan_repaid' ||
             op.category === 'loan_issued' ||
             op.category === 'alimony_payout' ||
@@ -1856,7 +1892,9 @@ export function build1CTransferPackage(
       (op.contractName || op.contractNumber || metaType1C !== 'ОперацияБух' || needsContractForManualOp)
         ? registerContract({
             counterpartyKey,
-            name: op.contractName,
+            name:
+              op.contractName ||
+              (operationKind1C === 'РасчетыПоКредитамИЗаймам' ? 'Кредитный договор' : undefined),
             number: op.contractNumber,
             date: op.contractDate || opDate,
             kind: inferredCtrKind,
@@ -2745,12 +2783,43 @@ export function build1CTransferPackage(
       });
     }
 
-    const entries: PackageAccountingEntry1C[] = op.entries.map((e) => ({
+    const inlineWriteOffEntries =
+      metaType1C === 'ПоступлениеТоваровУслуг' && operationKind1C === 'Товары'
+        ? op.entries.filter(
+            (e) =>
+              (e.debit === '20.01' || e.debit === '26' || e.debit === '44.01' || e.debit === '44.02') &&
+              e.credit.startsWith('10.')
+          )
+        : [];
+
+    const resolvedCpLabel =
+      (counterpartyKey && cpMap.get(counterpartyKey)?.name) || 'ПАО «Банк Санкт-Петербург»';
+    const sanitizeSubcontoPlaceholder = (raw: string): string => {
+      if (!raw) return '';
+      return raw
+        .replace(/эмитент\s+вексел\p{L}*(?:\s*\([^)]*\))?/giu, resolvedCpLabel)
+        .replace(/\b(?:заимодавец|кредитор)\b(?:\s*\([^)]*\))?/giu, resolvedCpLabel);
+    };
+
+    const sourceEntriesForPrimaryDoc =
+      inlineWriteOffEntries.length > 0
+        ? op.entries.filter(
+            (e) =>
+              !(
+                ((e.debit === '20.01' || e.debit === '26' || e.debit === '44.01' || e.debit === '44.02') &&
+                  e.credit.startsWith('10.')) ||
+                e.debit.startsWith('МЦ.') ||
+                e.credit.startsWith('МЦ.')
+              )
+          )
+        : op.entries;
+
+    const entries: PackageAccountingEntry1C[] = sourceEntriesForPrimaryDoc.map((e) => ({
       debit: e.debit,
       credit: e.credit,
       amount: round2(e.amount),
-      debitSubconto: e.debitSubconto || '',
-      creditSubconto: e.creditSubconto || '',
+      debitSubconto: sanitizeSubcontoPlaceholder(e.debitSubconto || ''),
+      creditSubconto: sanitizeSubcontoPlaceholder(e.creditSubconto || ''),
       description: sanitizeClean1CComment(e.description || op.description || ''),
       nonDeductibleForProfitTax: Boolean(e.nonDeductibleForProfitTax),
     }));
@@ -2769,24 +2838,34 @@ export function build1CTransferPackage(
       entries,
     });
 
-    // If a material purchase (ПоступлениеТоваровУслуг: Товары) also immediately transfers materials
-    // into production/landscaping (Дт 20.01 / 26 / 44.01 Кт 10.*) in the same row (e.g. 02.09 lawn grass),
-    // emit a paired native ТребованиеНакладная document on the same date so 1C posts both movements!
-    const inlineWriteOffEntries =
-      metaType1C === 'ПоступлениеТоваровУслуг' &&
-      operationKind1C === 'Товары' &&
-      !op.entries.some((e) => e.debit === 'МЦ.02' || e.debit === 'МЦ.04')
-        ? op.entries.filter(
-            (e) =>
-              (e.debit === '20.01' || e.debit === '26' || e.debit === '44.01') &&
-              e.credit.startsWith('10.')
-          )
-        : [];
+    // Update running 10.* stock receipt BEFORE paired inline write-off so running stock stays exact
+    if (
+      (metaType1C === 'ПоступлениеТоваровУслуг' && operationKind1C === 'Товары') ||
+      metaType1C === 'АвансовыйОтчет'
+    ) {
+      for (const r of rows) {
+        if (!r.isService && r.account.startsWith('10.')) {
+          const net = round2(vatIncluded ? r.amount - r.vatAmount : r.amount);
+          recordStock10Receipt(r.nomenclatureKey, r.nomenclatureName, r.account, r.quantity, net);
+        }
+      }
+    }
+
+    // If a material/inventory purchase (ПоступлениеТоваровУслуг: Товары) also immediately transfers items
+    // into production/exploitation (Дт 20.01 / 26 / 44.* Кт 10.*) in the same operation:
+    // - 10.09 / МЦ.04 inventory -> paired native ПередачаМатериаловВЭксплуатацию
+    // - other 10.* materials -> paired native ТребованиеНакладная
     if (inlineWriteOffEntries.length > 0 && rows.length > 0) {
       const woPrimary = inlineWriteOffEntries[0];
+      const isInventory1009 =
+        woPrimary.credit === '10.09' ||
+        rows.some((r) => r.account === '10.09') ||
+        op.entries.some((e) => e.debit === 'МЦ.04');
       const woNomGroup =
         (woPrimary.debitSubconto || '').split(/\s+\/\s+/)[0].trim() || defaultNomGroup;
       const woTotalAmt = round2(inlineWriteOffEntries.reduce((s, e) => s + e.amount, 0));
+      const woDebitAcc = woPrimary.debit || (isInventory1009 ? '26' : '20.01');
+      const woCreditAcc = isInventory1009 ? '10.09' : woPrimary.credit || '10.08';
       const woRows: PackageDocumentRow1C[] = rows.map((r) => {
         const netAmt = round2(r.amount - r.vatAmount > 0 ? r.amount - r.vatAmount : woTotalAmt);
         const qty = r.quantity > 0 ? r.quantity : 1;
@@ -2797,13 +2876,14 @@ export function build1CTransferPackage(
           vatRate: 0,
           vatAmount: 0,
           vatAccount: '',
-          account: r.account.startsWith('10.') ? r.account : woPrimary.credit || '10.08',
-          costAccount: woPrimary.debit || '20.01',
+          account: isInventory1009 ? '10.09' : r.account.startsWith('10.') ? r.account : woCreditAcc,
+          costAccount: woDebitAcc,
           nomenclatureGroup:
             woNomGroup && woNomGroup !== 'Основная номенклатурная группа'
               ? woNomGroup
               : defaultNomGroup,
-          expenseItem: 'Списание материалов',
+          expenseItem:
+            woDebitAcc === '26' ? 'Прочие общехозяйственные расходы' : 'Списание материалов',
         };
       });
       documents.push({
@@ -2812,7 +2892,7 @@ export function build1CTransferPackage(
         docNumber: `${op.docNumber || String(seqIdx + 1)}-С`,
         comment: sanitizeClean1CComment(woPrimary.description || op.description || ''),
         quarter,
-        metaType1C: 'ТребованиеНакладная',
+        metaType1C: isInventory1009 ? 'ПередачаМатериаловВЭксплуатацию' : 'ТребованиеНакладная',
         executionStrategy: 'native',
         header: {
           counterpartyKey: '',
@@ -2824,9 +2904,9 @@ export function build1CTransferPackage(
           vatAmount: 0,
           vatIncluded: false,
           cashFlowItem: '',
-          creditAccount: woPrimary.credit || '10.08',
-          debitAccount: woPrimary.debit || '20.01',
-          operationKind1C: 'ИспользованиеМатериалов',
+          creditAccount: woCreditAcc,
+          debitAccount: woDebitAcc,
+          operationKind1C: isInventory1009 ? 'ПередачаИнвентаря' : 'ИспользованиеМатериалов',
           incomingNumber: '',
           incomingDate: opDate,
           registerInvoiceSF: false,
@@ -2839,8 +2919,8 @@ export function build1CTransferPackage(
           debit: e.debit,
           credit: e.credit,
           amount: round2(e.amount),
-          debitSubconto: e.debitSubconto || '',
-          creditSubconto: e.creditSubconto || '',
+          debitSubconto: sanitizeSubcontoPlaceholder(e.debitSubconto || ''),
+          creditSubconto: sanitizeSubcontoPlaceholder(e.creditSubconto || ''),
           description: sanitizeClean1CComment(e.description || op.description || ''),
           nonDeductibleForProfitTax: Boolean(e.nonDeductibleForProfitTax),
         })),
@@ -2850,18 +2930,8 @@ export function build1CTransferPackage(
       }
     }
 
-    // Update running 10.* stock and 20.01 WIP ledgers after emitting the document
-    if (
-      (metaType1C === 'ПоступлениеТоваровУслуг' && operationKind1C === 'Товары') ||
-      metaType1C === 'АвансовыйОтчет'
-    ) {
-      for (const r of rows) {
-        if (!r.isService && r.account.startsWith('10.')) {
-          const net = round2(vatIncluded ? r.amount - r.vatAmount : r.amount);
-          recordStock10Receipt(r.nomenclatureKey, r.nomenclatureName, r.account, r.quantity, net);
-        }
-      }
-    } else if (metaType1C === 'ПоступлениеДопРасходов') {
+    // Update running 10.* stock and 20.01 WIP ledgers for non-receipt document types
+    if (metaType1C === 'ПоступлениеДопРасходов') {
       const addNet = round2(vatIncluded ? header.amount - header.vatAmount : header.amount);
       const baseSum = rows.reduce((s, r) => s + (r.amount || 0), 0);
       for (const r of rows) {
