@@ -938,8 +938,68 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
   assert.match(auditBody, /РегистрСведений\.УчетнаяПолитикаОрганизаций\.СрезПоследних/u);
   assert.match(auditBody, /ПорядокСписанияРасходовНаСебестоимостьУслуг/u);
   assert.match(auditBody, /РазрешеноБезВыручкиУП/u);
+
+  // 10.7 Справочники.Сотрудники ГоловнаяОрганизация Ironclad Guard + [АВТОЛЕКАРЬ СОТРУДНИКИ]
+  const findOrCreateEmpIdx = bsl.indexOf('Функция НайтиИлиСоздатьФизЛицоИСотрудника(ОрганизацияСсылка,');
+  assert.ok(findOrCreateEmpIdx > 0, 'НайтиИлиСоздатьФизЛицоИСотрудника(ОрганизацияСсылка, ...) must exist');
+  const findOrCreateEmpBody = bsl.slice(findOrCreateEmpIdx, bsl.indexOf('КонецФункции', findOrCreateEmpIdx));
+  assert.match(
+    findOrCreateEmpBody,
+    /Если\s+НЕ\s+ЗначениеЗаполнено\(ОрганизацияСсылка\)\s+Тогда[\s\S]{0,80}?ОрганизацияСсылка\s*=\s*ПолучитьДефолтнуюОрганизациюДляСотрудника\(ОрганизацияСсылка\);/u,
+    'НайтиИлиСоздатьФизЛицоИСотрудника must resolve fallback organization before touching Справочники.Сотрудники'
+  );
+  assert.match(
+    findOrCreateEmpBody,
+    /НовыйСотр\.ГоловнаяОрганизация\s*=\s*ОрганизацияСсылка;[\s\S]{0,120}?УстановитьЕслиЕсть\(НовыйСотр,\s*"Организация",\s*ОрганизацияСсылка\);/u
+  );
+  assert.match(
+    findOrCreateEmpBody,
+    /Если\s+НЕ\s+ЗначениеЗаполнено\(ОбСущСотр\.ГоловнаяОрганизация\)\s+И\s+ЗначениеЗаполнено\(ОрганизацияСсылка\)\s+Тогда\s*\n\s*ОбСущСотр\.ГоловнаяОрганизация\s*=\s*ОрганизацияСсылка;/u,
+    'Existing employee ГоловнаяОрганизация must ONLY be written inside НЕ ЗначениеЗаполнено(ОбСущСотр.ГоловнаяОрганизация) И ЗначениеЗаполнено(ОрганизацияСсылка)'
+  );
+  assert.equal(
+    Array.from(findOrCreateEmpBody.matchAll(/ОбСущСотр\.ГоловнаяОрганизация\s*=/gu)).length,
+    1,
+    'ОбСущСотр.ГоловнаяОрганизация must only have the single guarded assignment'
+  );
+  assert.match(
+    findOrCreateEmpBody,
+    /Если\s+НужнаЗаписьСущСотр\s+И\s+ЗначениеЗаполнено\(ОбСущСотр\.ГоловнаяОрганизация\)\s+Тогда[\s\S]*?ОбСущСотр\.Записать\(\);/u
+  );
+
+  const updPayRefIdx = bsl.indexOf('Процедура ОбновитьСпособыУчетаЗарплатыСотрудниковНаНачалоМесяца(');
+  const updPayRefBody = bsl.slice(updPayRefIdx, bsl.indexOf('КонецПроцедуры', updPayRefIdx));
+  assert.match(
+    updPayRefBody,
+    /Если\s+НЕ\s+ЗначениеЗаполнено\(ОбСотрК\.ГоловнаяОрганизация\)\s+И\s+ЗначениеЗаполнено\(ОргСсылка\)\s+Тогда[\s\S]*?ОбСотрК\.ГоловнаяОрганизация\s*=\s*ОргСсылка;/u
+  );
+  assert.match(
+    updPayRefBody,
+    /Если\s+НужнаЗапСотрК\s+И\s+ЗначениеЗаполнено\(ОбСотрК\.ГоловнаяОрганизация\)\s+Тогда[\s\S]*?ОбСотрК\.Записать\(\);/u
+  );
+
+  const healEmpIdx = bsl.indexOf('Функция ВылечитьСправочникСотрудникиПередЗагрузкой(');
+  assert.ok(healEmpIdx > 0, 'ВылечитьСправочникСотрудникиПередЗагрузкой must exist');
+  const healEmpBody = bsl.slice(healEmpIdx, bsl.indexOf('КонецФункции', healEmpIdx));
+  assert.match(healEmpBody, /ИЗ Справочник\.Сотрудники КАК Сотр ГДЕ НЕ Сотр\.ПометкаУдаления/u);
+  assert.match(healEmpBody, /Если\s+НЕ\s+ЗначениеЗаполнено\(Сотр\.ГоловнаяОрганизация\)\s+Тогда/u);
+  assert.match(healEmpBody, /СотрОбъект\.ГоловнаяОрганизация\s*=\s*Организация;/u);
+  assert.match(healEmpBody, /СотрОбъект\.Записать\(\);/u);
+  assert.match(healEmpBody, /\[АВТОЛЕКАРЬ СОТРУДНИКИ\] Восстановлена ГоловнаяОрганизация у /u);
+
+  const checkCloseIdx = bsl.indexOf('Процедура ПроверитьОшибкиЗакрытияМесяцаНаСервере()');
+  const checkCloseBody = bsl.slice(checkCloseIdx, bsl.indexOf('КонецПроцедуры', checkCloseIdx));
+  assert.match(
+    checkCloseBody,
+    /ВылечитьСправочникСотрудникиПередЗагрузкой\(ОргПров\);/u,
+    'Diagnostics button (Автолекарь) must invoke ВылечитьСправочникСотрудникиПередЗагрузкой'
+  );
+  const loadPkgIdx = bsl.indexOf('Процедура ЗагрузитьПакетНаСервере(');
+  assert.ok(loadPkgIdx > 0, 'Процедура ЗагрузитьПакетНаСервере( must exist');
+  const loadPkgBody = bsl.slice(loadPkgIdx, bsl.indexOf('КонецПроцедуры', loadPkgIdx));
+  assert.match(
+    loadPkgBody,
+    /ВылечитьСправочникСотрудникиПередЗагрузкой\(ОргСсылка\);/u,
+    'ЗагрузитьПакетНаСервере must invoke ВылечитьСправочникСотрудникиПередЗагрузкой'
+  );
 });
-
-
-
-
