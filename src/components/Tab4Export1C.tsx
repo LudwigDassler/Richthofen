@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useAccountant } from '@/context/AccountantContext';
 import {
+  BSL_LOADER_BUILD_STAMP,
   build1CTransferPackage,
   buildExportBundle,
   generateBslLoader,
@@ -139,6 +140,32 @@ export function Tab4Export1C() {
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadBslLoader = async () => {
+    try {
+      const res = await fetch(
+        `/api/1c-loader?year=${encodeURIComponent(String(reportingYear))}&v=${encodeURIComponent(BSL_LOADER_BUILD_STAMP)}&t=${Date.now()}`,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          headers: {
+            Pragma: 'no-cache',
+            'Cache-Control': 'no-cache',
+          },
+        }
+      );
+      if (res.ok) {
+        const freshBsl = await res.text();
+        if (freshBsl.includes('Сборка модуля:')) {
+          triggerDownload(freshBsl, 'Loader_1C83.bsl', 'text/plain');
+          return;
+        }
+      }
+    } catch {
+      // Fallback to in-memory generated BSL if offline
+    }
+    triggerDownload(bslLoaderCode, 'Loader_1C83.bsl', 'text/plain');
+  };
+
   const handleCopyText = async (content: string, target: 'json' | 'bsl') => {
     try {
       await navigator.clipboard.writeText(content);
@@ -225,14 +252,20 @@ export function Tab4Export1C() {
 
             <button
               type="button"
-              onClick={() =>
-                triggerDownload(bslLoaderCode, 'Loader_1C83.bsl', 'text/plain')
-              }
+              onClick={() => void handleDownloadBslLoader()}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-semibold whitespace-nowrap transition-colors"
             >
               <Code2 className="w-4 h-4 text-amber-600 shrink-0" strokeWidth={1.7} />
               Скачать код обработки 1С (.bsl)
             </button>
+
+            <span
+              data-testid="bsl-loader-build-stamp"
+              title="Актуальный штамп сборки модуля внешней обработки 1С (.bsl)"
+              className="inline-flex items-center px-2.5 py-1.5 rounded-lg border border-amber-200/90 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/40 font-mono text-[11px] font-medium text-amber-900 dark:text-amber-300 whitespace-nowrap"
+            >
+              Сборка: {BSL_LOADER_BUILD_STAMP}
+            </span>
           </div>
         </div>
 
@@ -337,25 +370,27 @@ export function Tab4Export1C() {
 
               <li className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800 space-y-1">
                 <div className="font-semibold text-slate-900 dark:text-white">
-                  Шаг 2. Вставьте код модуля и сохраните .epf
+                  Шаг 2. Вставьте код модуля и пересохраните .epf ({BSL_LOADER_BUILD_STAMP})
                 </div>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  В Конфигураторе выберите «Файл → Новый → Внешняя обработка», задайте имя{' '}
-                  <code className="font-mono">Loader1C</code>, добавьте управляемую форму,
-                  откройте вкладку «Модуль», вставьте код из{' '}
-                  <code className="font-mono">Loader_1C83.bsl</code> и сохраните{' '}
-                  <code className="font-mono">Loader1C.epf</code> (реквизиты и кнопки не
-                  рисуем вручную — они создаются сами).
+                  В Конфигураторе выберите «Файл → Новый → Внешняя обработка» (или откройте ранее
+                  собранную <code className="font-mono">Loader1C.epf</code>), перейдите во вкладку
+                  «Модуль» управляемой формы, полностью замените текст кодом из свежего{' '}
+                  <code className="font-mono">Loader_1C83.bsl</code> и обязательно нажмите{' '}
+                  <code className="font-mono">Ctrl+S</code> (пересохраните{' '}
+                  <code className="font-mono">Loader1C.epf</code>), чтобы при открытии в 1С вверху
+                  лога отображалось <code className="font-mono">Сборка модуля: {BSL_LOADER_BUILD_STAMP}</code>.
                 </p>
               </li>
 
               <li className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800 space-y-1">
                 <div className="font-semibold text-slate-900 dark:text-white">
-                  Шаг 3. Откройте обработку в режиме 1С:Предприятие («Такси»)
+                  Шаг 3. Переоткройте обработку в режиме 1С:Предприятие («Такси»)
                 </div>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  В пользовательском режиме нажмите «Файл → Открыть» (или «Главное меню → Файл →
-                  Открыть») и выберите <code className="font-mono">Loader1C.epf</code>.
+                  Если старая вкладка обработки была открыта в 1С, закройте её и откройте заново
+                  через «Файл → Открыть» → <code className="font-mono">Loader1C.epf</code>, убедившись
+                  в строке <code className="font-mono">Сборка модуля: {BSL_LOADER_BUILD_STAMP}</code>.
                 </p>
               </li>
 
@@ -380,7 +415,7 @@ export function Tab4Export1C() {
                 <span className="font-mono font-medium text-slate-800 dark:text-slate-200">
                   {previewTab === 'package_json'
                     ? 'Package_1C.json'
-                    : 'Loader_1C83.bsl'}
+                    : `Loader_1C83.bsl (${BSL_LOADER_BUILD_STAMP})`}
                 </span>
                 <div className="flex items-center gap-2">
                   <button

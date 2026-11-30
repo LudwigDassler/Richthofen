@@ -7,26 +7,39 @@ import {
 } from '@/lib/import1c/syncStorage';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+  Pragma: 'no-cache',
+  Expires: '0',
+};
 
 export async function GET() {
   const { connected, snapshot, paths } = await readLatest1CSnapshot();
 
   if (connected && snapshot) {
-    return NextResponse.json({
-      connected: true,
-      storage: paths.usingAmveraVolume ? '/data/1c-cache' : '.cache',
-      snapshot,
-    });
+    return NextResponse.json(
+      {
+        connected: true,
+        storage: paths.usingAmveraVolume ? '/data/1c-cache' : '.cache',
+        snapshot,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 
-  return NextResponse.json({
-    connected: false,
-    snapshot: null,
-    endpoint: '/api/1c-sync',
-    storage: paths.usingAmveraVolume ? '/data/1c-cache' : '.cache',
-    message:
-      'Выгрузка 1С ещё не передана на сервер. Загрузите файл выгрузки JSON в браузере или отправьте POST-запрос из 1С:Предприятие 8.3 на /api/1c-sync.',
-  });
+  return NextResponse.json(
+    {
+      connected: false,
+      snapshot: null,
+      endpoint: '/api/1c-sync',
+      storage: paths.usingAmveraVolume ? '/data/1c-cache' : '.cache',
+      message:
+        'Выгрузка 1С ещё не передана на сервер. Загрузите файл выгрузки JSON в браузере или отправьте POST-запрос из 1С:Предприятие 8.3 на /api/1c-sync.',
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {

@@ -12,6 +12,7 @@ import {
 } from '../engine/postingEngine';
 import { buildVirtual1CStateTimeline } from '../engine/virtual1CState';
 import {
+  BSL_LOADER_BUILD_STAMP,
   build1CTransferPackage,
   generateBslLoader,
 } from '../export1c';
@@ -359,6 +360,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Удержано",\s*ИтогУдержано\)/u);
 
   // 4.5 Build stamp in form log ONLY & Stealth Mode (Комментарий = "")
+  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v13');
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v7'), false, 'Old v7 stamp must not remain in BSL');
@@ -366,8 +368,9 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(bsl.includes('bp30-schema-303527-v9'), false, 'Old v9 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v10'), false, 'Old v10 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v11'), false, 'Old v11 stamp must not remain in BSL');
-  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v12'));
-  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v12 must appear in form log');
+  assert.equal(bsl.includes('bp30-schema-303527-v12'), false, 'Old v12 stamp must not remain in BSL');
+  const stampLines = bsl.split('\n').filter((line) => line.includes(BSL_LOADER_BUILD_STAMP));
+  assert.ok(stampLines.length >= 1, `Build stamp ${BSL_LOADER_BUILD_STAMP} must appear in form log`);
   for (const sLine of stampLines) {
     assert.match(
       sLine,
@@ -375,6 +378,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
+  assert.equal(serializedPkg.includes(BSL_LOADER_BUILD_STAMP), false, 'Package_1C.json must never contain v13 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v12'), false, 'Package_1C.json must never contain v12 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v11'), false, 'Package_1C.json must never contain v11 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v10'), false, 'Package_1C.json must never contain v10 build stamp');
@@ -1015,7 +1019,7 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
   assert.match(healEmpBody, /УстановитьЕслиЕсть\(ОбКПЛек,\s*"ОбособленноеПодразделение",\s*ЦелОргКП\);/u);
   assert.match(healEmpBody, /ИЗ РегистрСведений\.ТекущиеКадровыеДанныеСотрудников КАК ТК/u);
   assert.match(healEmpBody, /\[АВТОЛЕКАРЬ СОТРУДНИКИ ОШИБКА\]/u, 'Employee healer must explicitly log [АВТОЛЕКАРЬ СОТРУДНИКИ ОШИБКА] on write failures');
-  assert.match(healEmpBody, /\[АВТОЛЕКАРЬ СОТРУДНИКИ\] Проверено активных сотрудников:/u);
+  assert.match(healEmpBody, /\[АВТОЛЕКАРЬ СОТРУДНИКИ\] Проверено:/u);
 
   const checkCloseIdx = bsl.indexOf('Процедура ПроверитьОшибкиЗакрытияМесяцаНаСервере()');
   const checkCloseBody = bsl.slice(checkCloseIdx, bsl.indexOf('КонецПроцедуры', checkCloseIdx));
@@ -1031,5 +1035,111 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
   assert.ok(
     loadPkgHealCalls.length >= 2,
     'ЗагрузитьПакетНаСервере must invoke ВылечитьСправочникСотрудникиПередЗагрузкой both before and after loading documents'
+  );
+
+  // 10.8 v13 Regression Gate:
+  // (a) Zero stale v11/v12 stamps in app source/public, dynamic /api/1c-loader route + anti-cache headers + Tab4Export1C visible stamp badge
+  const loaderRouteSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/app/api/1c-loader/route.ts'), 'utf8');
+  assert.match(loaderRouteSrc, /export\s+const\s+dynamic\s*=\s*['"]force-dynamic['"]/u);
+  assert.match(loaderRouteSrc, /export\s+const\s+revalidate\s*=\s*0/u);
+  assert.match(loaderRouteSrc, /no-store,\s*no-cache,\s*must-revalidate/u);
+  assert.match(loaderRouteSrc, /X-Loader-Build-Stamp/u);
+
+  const pageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/app/page.tsx'), 'utf8');
+  assert.match(pageSrc, /export\s+const\s+dynamic\s*=\s*['"]force-dynamic['"]/u);
+  assert.match(pageSrc, /export\s+const\s+revalidate\s*=\s*0/u);
+
+  const nextCfgSrc = fs.readFileSync(path.resolve(process.cwd(), 'next.config.mjs'), 'utf8');
+  assert.match(nextCfgSrc, /async\s+headers\s*\(\)/u);
+  assert.match(nextCfgSrc, /no-store,\s*no-cache,\s*must-revalidate/u);
+
+  const tab4Src = fs.readFileSync(path.resolve(process.cwd(), 'src/components/Tab4Export1C.tsx'), 'utf8');
+  assert.match(tab4Src, /BSL_LOADER_BUILD_STAMP/u, 'Tab4Export1C must import BSL_LOADER_BUILD_STAMP directly');
+  assert.equal(tab4Src.includes('bp30-schema-303527-v13'), false, 'Tab4Export1C must NOT hardcode stamp string');
+  assert.match(tab4Src, /data-testid="bsl-loader-build-stamp"/u, 'Tab4Export1C must render visible build stamp badge');
+  assert.match(tab4Src, /\/api\/1c-loader\?/u, 'Tab4Export1C must download fresh BSL via /api/1c-loader');
+
+  // Scan all non-test source files in src/ and public/ to guarantee zero lingering v11/v12 stamps
+  const scanNoOldStamps = (dirPath: string) => {
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      const full = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === '__tests__' || entry.name === 'node_modules' || entry.name === '.next') continue;
+        scanNoOldStamps(full);
+      } else if (/\.(ts|tsx|js|mjs|json|bsl)$/i.test(entry.name)) {
+        const content = fs.readFileSync(full, 'utf8');
+        assert.equal(content.includes('bp30-schema-303527-v11'), false, `Stale v11 stamp found in ${full}`);
+        assert.equal(content.includes('bp30-schema-303527-v12'), false, `Stale v12 stamp found in ${full}`);
+      }
+    }
+  };
+  scanNoOldStamps(path.resolve(process.cwd(), 'src'));
+  scanNoOldStamps(path.resolve(process.cwd(), 'public'));
+
+  // (b) Ironclad БезопасноЗаписатьОбъектСотрудника gate + resilient healer retry with ОбменДанными.Загрузка = Истина + zero silent catches
+  const safeSaveEmpIdx = bsl.indexOf('Процедура БезопасноЗаписатьОбъектСотрудника(');
+  assert.ok(safeSaveEmpIdx > 0, 'БезопасноЗаписатьОбъектСотрудника must exist');
+  const safeSaveEmpBody = bsl.slice(safeSaveEmpIdx, bsl.indexOf('КонецПроцедуры', safeSaveEmpIdx));
+  assert.match(safeSaveEmpBody, /МДСотрБезоп\.Реквизиты\.Найти\("ГоловнаяОрганизация"\)/u);
+  assert.match(safeSaveEmpBody, /МДСотрБезоп\.Реквизиты\.Найти\("Организация"\)/u);
+  assert.match(
+    safeSaveEmpBody,
+    /Если\s+ЕстьГолОргМД\s+И\s+НЕ\s+ЗначениеЗаполнено\(ОбъектСотр\.ГоловнаяОрганизация\)\s+Тогда\s*\n\s*ВызватьИсключение\("/u,
+    'БезопасноЗаписатьОбъектСотрудника must hard-throw refusing .Записать() if ГоловнаяОрганизация is empty even when ОбменДанными.Загрузка = Истина'
+  );
+  assert.match(safeSaveEmpBody, /ОбъектСотр\.ОбменДанными\.Загрузка\s*=\s*Истина;/u);
+  assert.equal(
+    findOrCreateEmpBody.includes('НовыйСотр.Записать()'),
+    false,
+    'НайтиИлиСоздатьФизЛицоИСотрудника must route writes exclusively through БезопасноЗаписатьОбъектСотрудника'
+  );
+  assert.match(findOrCreateEmpBody, /БезопасноЗаписатьОбъектСотрудника\(НовыйСотр,\s*ОрганизацияСсылка,\s*Ложь\);/u);
+
+  assert.equal(
+    healEmpBody.includes('ПЕРВЫЕ 1000 Сотр.Ссылка'),
+    false,
+    'ВылечитьСправочникСотрудникиПередЗагрузкой must traverse ALL elements of Справочник.Сотрудники without ПЕРВЫЕ 1000 cap'
+  );
+  assert.match(healEmpBody, /БезопасноЗаписатьОбъектСотрудника\(СотрОбъект,\s*Организация,\s*Ложь\);/u);
+  assert.match(healEmpBody, /БезопасноЗаписатьОбъектСотрудника\(СотрОбъектПовт,\s*Организация,\s*Истина\);/u);
+  assert.equal(
+    /Исключение\s*\n\s*КонецПопытки/u.test(healEmpBody),
+    false,
+    'ВылечитьСправочникСотрудникиПередЗагрузкой must have ZERO silent Попытка...Исключение blocks'
+  );
+  assert.match(
+    healEmpBody,
+    /ДобавитьСтрокуЛога\("\[АВТОЛЕКАРЬ СОТРУДНИКИ\] Проверено: "\s*\+\s*Строка\(ПровереноСотрШт\)\s*\+\s*", восстановлено: "\s*\+\s*Строка\(ИсправленоСотрШт\)\s*\+\s*", ошибок: "\s*\+\s*Строка\(ОшибокСотрШт\)\);/u
+  );
+
+  // (c) Duplicate protection for payroll cash RKO (ВыдачаНаличных) & paired PKO (ПолучениеНаличныхВБанке) without JSON amount binding
+  const dupKeyIdx = bsl.indexOf('Функция НайтиСтатусДубляПоБизнесКлючу(');
+  const dupKeyBody = bsl.slice(dupKeyIdx, bsl.indexOf('КонецФункции', dupKeyIdx));
+  assert.match(dupKeyBody, /ЭтоВыплатаЗПКассаПоДню/u);
+  assert.match(dupKeyBody, /ИгнорироватьСуммуДубля/u);
+  assert.match(
+    dupKeyBody,
+    /Док\.ВидОперации В \(&СписокВОЗПКасса\) ИЛИ \(Док\.ВидОперации = &ВОПрочийРасходЗП И Док\.СчетУчетаРасчетовСКонтрагентом = &Счет70Дубль\)/u
+  );
+  assert.match(
+    dupKeyBody,
+    /Если ЦелСумма > 0 И НЕ ЭтоМесячныйРеглДок И НЕ ИгнорироватьСуммуДубля Тогда/u
+  );
+
+  const ensureCashIdx = bsl.indexOf('Функция ОбеспечитьНаличныеВКассеПодВыплатуЗП(');
+  const ensureCashBody = bsl.slice(ensureCashIdx, bsl.indexOf('КонецФункции', ensureCashIdx));
+  assert.match(
+    ensureCashBody,
+    /ДопФильтрПКО\.Вставить\("ИгнорироватьСумму",\s*Истина\);/u,
+    'Paired auto-PKO must check existing ПолучениеНаличныхВБанке on that day without binding to НедостающаяСумма'
+  );
+  assert.match(
+    loadPkgBody,
+    /ДопФильтрДубля\.Вставить\("ЭтоВыплатаЗПКассаПоДню",\s*Истина\);/u,
+    'Main package loader must deduplicate payroll cash RKO by day + org + payroll kind without JSON amount binding'
+  );
+  assert.match(
+    loadPkgBody,
+    /НайтиСуществующийРучнойДубльДокумента\(ВидМетаРеальный,\s*ОргСсылка,\s*ДатаДокПроверка,\s*КонтрД,\s*СуммаДляСверкиДубля,\s*СотрД,\s*ДопФильтрДубля\)/u
   );
 });

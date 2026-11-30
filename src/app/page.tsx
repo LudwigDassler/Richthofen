@@ -1,6 +1,9 @@
 import React, { Suspense } from 'react';
 import { ClientAppEntry } from '@/components/ClientAppEntry';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export default function HomePage() {
   return (
     <Suspense
