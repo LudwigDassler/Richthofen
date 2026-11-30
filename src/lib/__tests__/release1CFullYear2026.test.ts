@@ -283,7 +283,8 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.match(bsl, /ДобавитьМесяц\(НачалоМесяца\(МаксПериодБазы\),\s*1\)/u);
 
   // 2.6 Neutral build stamp ONLY in form log, never in documents
-  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v11/u);
+  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v12/u);
+  assert.equal(bsl.includes('bp30-schema-303527-v11'), false, 'Old v11 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v10'), false, 'Old v10 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v9'), false, 'Old v9 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v8'), false, 'Old v8 build stamp must not remain in BSL');
@@ -292,6 +293,7 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-may-fix-2'), false, 'Old build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-release-final-v3'), false, 'Old v3 build stamp must not remain in BSL');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v12'), false, 'Package_1C.json must never contain v12 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v11'), false, 'Package_1C.json must never contain v11 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v10'), false, 'Package_1C.json must never contain build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v9'), false, 'Package_1C.json must never contain v9 build stamp');

@@ -365,8 +365,9 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(bsl.includes('bp30-schema-303527-v8'), false, 'Old v8 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v9'), false, 'Old v9 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v10'), false, 'Old v10 stamp must not remain in BSL');
-  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v11'));
-  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v11 must appear in form log');
+  assert.equal(bsl.includes('bp30-schema-303527-v11'), false, 'Old v11 stamp must not remain in BSL');
+  const stampLines = bsl.split('\n').filter((line) => line.includes('bp30-schema-303527-v12'));
+  assert.ok(stampLines.length >= 1, 'Build stamp bp30-schema-303527-v12 must appear in form log');
   for (const sLine of stampLines) {
     assert.match(
       sLine,
@@ -374,6 +375,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v12'), false, 'Package_1C.json must never contain v12 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v11'), false, 'Package_1C.json must never contain v11 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v10'), false, 'Package_1C.json must never contain v10 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v9'), false, 'Package_1C.json must never contain v9 build stamp');
@@ -600,11 +602,19 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /УстановитьЕслиЕсть\(СтрПрод,\s*"ПлановаяСтоимость"/u);
   assert.match(bsl, /УстановитьЕслиЕсть\(СтрПрод,\s*"Счет"/u);
   assert.equal(hasHeaderAttr('КадровыйПеревод', 'ДатаНачала'), true);
+  assert.equal(hasHeaderAttr('КадровыйПеревод', 'ОбособленноеПодразделение'), true, 'КадровыйПеревод in 3.0.35.27 has ОбособленноеПодразделение (Справочник.Организации)');
   assert.equal(hasHeaderAttr('КадровыйПеревод', 'ИзменитьПодразделениеИДолжность'), true);
   assert.equal(hasHeaderAttr('КадровыйПеревод', 'ИзменитьНачисления'), true);
+  assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"ОбособленноеПодразделение",\s*ОргСсылка\)/u);
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"ДатаНачала",\s*НачалоДня\(ДатаДок\)\)/u);
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"ИзменитьПодразделениеИДолжность",\s*Истина\)/u);
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"ИзменитьНачисления",\s*Истина\)/u);
+  const juneDocs = pkg.documents.filter((d) => d.date >= '2026-06-01' && d.date <= '2026-06-30');
+  const juneValeyevTransfer = juneDocs.find(
+    (d) => d.metaType1C === 'КадровыйПеревод' && /валеев/iu.test(d.header.employeeName || '')
+  );
+  assert.ok(juneValeyevTransfer, 'Expected 2026-06-01 КадровыйПеревод for Валеев В.В. in June package');
+  assert.equal(juneValeyevTransfer.date, '2026-06-01');
   assert.equal(hasHeaderAttr('ВозвратТоваровОтПокупателя', 'СчетУчетаНДС'), true);
   assert.equal(hasTableCol('ВозвратТоваровОтПокупателя', 'Товары', 'Себестоимость'), true);
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"СчетУчетаНДС",\s*НайтиСчет\("19\.03"\)\)/u);
@@ -939,53 +949,73 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
   assert.match(auditBody, /ПорядокСписанияРасходовНаСебестоимостьУслуг/u);
   assert.match(auditBody, /РазрешеноБезВыручкиУП/u);
 
-  // 10.7 Справочники.Сотрудники ГоловнаяОрганизация Ironclad Guard + [АВТОЛЕКАРЬ СОТРУДНИКИ]
+  // 10.7 v12 Regression Gate: June Валеев В.В. КадровыйПеревод ОбособленноеПодразделение + Read-Only Existing Employees + [АВТОЛЕКАРЬ СОТРУДНИКИ]
+  assert.match(
+    createNativeBody,
+    /УстановитьЕслиЕсть\(ДокОбъект,\s*"ОбособленноеПодразделение",\s*ОргСсылка\);/u,
+    'КадровыйПеревод MUST populate ОбособленноеПодразделение = ОргСсылка so Валеев В.В. never loses ООО "Завод" in HR registers'
+  );
+
   const findOrCreateEmpIdx = bsl.indexOf('Функция НайтиИлиСоздатьФизЛицоИСотрудника(ОрганизацияСсылка,');
   assert.ok(findOrCreateEmpIdx > 0, 'НайтиИлиСоздатьФизЛицоИСотрудника(ОрганизацияСсылка, ...) must exist');
   const findOrCreateEmpBody = bsl.slice(findOrCreateEmpIdx, bsl.indexOf('КонецФункции', findOrCreateEmpIdx));
+  assert.equal(
+    findOrCreateEmpBody.includes('.ПолучитьОбъект('),
+    false,
+    'НайтиИлиСоздатьФизЛицоИСотрудника must NEVER call .ПолучитьОбъект() on existing employees or physical persons (strictly read-only return)'
+  );
   assert.match(
     findOrCreateEmpBody,
-    /Если\s+НЕ\s+ЗначениеЗаполнено\(ОрганизацияСсылка\)\s+Тогда[\s\S]{0,80}?ОрганизацияСсылка\s*=\s*ПолучитьДефолтнуюОрганизациюДляСотрудника\(ОрганизацияСсылка\);/u,
-    'НайтиИлиСоздатьФизЛицоИСотрудника must resolve fallback organization before touching Справочники.Сотрудники'
+    /Если\s+ЗначениеЗаполнено\(СотрудникСсылка\)\s+Тогда[\s\S]{0,420}?Возврат\s+Результат;\s*\n\s*КонецЕсли;/u,
+    'Existing employee found in Справочники.Сотрудники must be returned strictly read-only without rewriting'
+  );
+  assert.match(
+    findOrCreateEmpBody,
+    /Если\s+СозданоНовоеФЛ\s+Тогда\s*\n\s*ЗаполнитьРеквизитыФизЛицаПоМетаданным\(/u,
+    'ЗаполнитьРеквизитыФизЛицаПоМетаданным must run ONLY for newly created ФизическиеЛица, never mutating existing ones'
   );
   assert.match(
     findOrCreateEmpBody,
     /НовыйСотр\.ГоловнаяОрганизация\s*=\s*ОрганизацияСсылка;[\s\S]{0,120}?УстановитьЕслиЕсть\(НовыйСотр,\s*"Организация",\s*ОрганизацияСсылка\);/u
   );
-  assert.match(
-    findOrCreateEmpBody,
-    /Если\s+НЕ\s+ЗначениеЗаполнено\(ОбСущСотр\.ГоловнаяОрганизация\)\s+И\s+ЗначениеЗаполнено\(ОрганизацияСсылка\)\s+Тогда\s*\n\s*ОбСущСотр\.ГоловнаяОрганизация\s*=\s*ОрганизацияСсылка;/u,
-    'Existing employee ГоловнаяОрганизация must ONLY be written inside НЕ ЗначениеЗаполнено(ОбСущСотр.ГоловнаяОрганизация) И ЗначениеЗаполнено(ОрганизацияСсылка)'
-  );
-  assert.equal(
-    Array.from(findOrCreateEmpBody.matchAll(/ОбСущСотр\.ГоловнаяОрганизация\s*=/gu)).length,
-    1,
-    'ОбСущСотр.ГоловнаяОрганизация must only have the single guarded assignment'
-  );
-  assert.match(
-    findOrCreateEmpBody,
-    /Если\s+НужнаЗаписьСущСотр\s+И\s+ЗначениеЗаполнено\(ОбСущСотр\.ГоловнаяОрганизация\)\s+Тогда[\s\S]*?ОбСущСотр\.Записать\(\);/u
-  );
 
   const updPayRefIdx = bsl.indexOf('Процедура ОбновитьСпособыУчетаЗарплатыСотрудниковНаНачалоМесяца(');
   const updPayRefBody = bsl.slice(updPayRefIdx, bsl.indexOf('КонецПроцедуры', updPayRefIdx));
-  assert.match(
-    updPayRefBody,
-    /Если\s+НЕ\s+ЗначениеЗаполнено\(ОбСотрК\.ГоловнаяОрганизация\)\s+И\s+ЗначениеЗаполнено\(ОргСсылка\)\s+Тогда[\s\S]*?ОбСотрК\.ГоловнаяОрганизация\s*=\s*ОргСсылка;/u
+  assert.equal(
+    updPayRefBody.includes('.ПолучитьОбъект('),
+    false,
+    'ОбновитьСпособыУчетаЗарплатыСотрудниковНаНачалоМесяца must NEVER touch Справочники.Сотрудники (.ПолучитьОбъект() forbidden)'
   );
+  assert.equal(
+    updPayRefBody.includes('Для Каждого МДРС Из Метаданные.РегистрыСведений'),
+    false,
+    'ОбновитьСпособыУчетаЗарплатыСотрудниковНаНачалоМесяца must NOT scan arbitrary information registers heuristically'
+  );
+  assert.match(updPayRefBody, /БелыйСписокРегЗП\.Добавить\("БухучетЗарплатыСотрудников"\);/u);
+  assert.match(updPayRefBody, /Если\s+МДРС\.Ресурсы\.Количество\(\)\s*<>\s*1\s+Тогда\s+Продолжить;\s+КонецЕсли;/u);
   assert.match(
     updPayRefBody,
-    /Если\s+НужнаЗапСотрК\s+И\s+ЗначениеЗаполнено\(ОбСотрК\.ГоловнаяОрганизация\)\s+Тогда[\s\S]*?ОбСотрК\.Записать\(\);/u
+    /МЗпУч\.Прочитать\(\);[\s\S]*?МЗпУч\.Записать\(Истина\);/u,
+    'Payroll cost-reflection register manager must call Прочитать() before Записать(Истина)'
   );
 
   const healEmpIdx = bsl.indexOf('Функция ВылечитьСправочникСотрудникиПередЗагрузкой(');
   assert.ok(healEmpIdx > 0, 'ВылечитьСправочникСотрудникиПередЗагрузкой must exist');
   const healEmpBody = bsl.slice(healEmpIdx, bsl.indexOf('КонецФункции', healEmpIdx));
-  assert.match(healEmpBody, /ИЗ Справочник\.Сотрудники КАК Сотр ГДЕ НЕ Сотр\.ПометкаУдаления/u);
-  assert.match(healEmpBody, /Если\s+НЕ\s+ЗначениеЗаполнено\(Сотр\.ГоловнаяОрганизация\)\s+Тогда/u);
+  assert.match(
+    healEmpBody,
+    /ИЗ Справочник\.Сотрудники КАК Сотр УПОРЯДОЧИТЬ ПО Сотр\.Код/u,
+    'Employee healer must traverse ALL elements of Справочники.Сотрудники WITHOUT any ГДЕ filter by organization'
+  );
+  assert.match(healEmpBody, /МДСотрЛек\.Реквизиты\.Найти\("ГоловнаяОрганизация"\)/u);
+  assert.match(healEmpBody, /МДСотрЛек\.Реквизиты\.Найти\("Организация"\)/u);
   assert.match(healEmpBody, /СотрОбъект\.ГоловнаяОрганизация\s*=\s*Организация;/u);
-  assert.match(healEmpBody, /СотрОбъект\.Записать\(\);/u);
-  assert.match(healEmpBody, /\[АВТОЛЕКАРЬ СОТРУДНИКИ\] Восстановлена ГоловнаяОрганизация у /u);
+  assert.match(healEmpBody, /СотрОбъект\["Организация"\]\s*=\s*Организация;/u);
+  assert.match(healEmpBody, /ИЗ Документ\.КадровыйПеревод КАК КП/u, 'Employee healer must also heal broken КадровыйПеревод (ОбособленноеПодразделение)');
+  assert.match(healEmpBody, /УстановитьЕслиЕсть\(ОбКПЛек,\s*"ОбособленноеПодразделение",\s*ЦелОргКП\);/u);
+  assert.match(healEmpBody, /ИЗ РегистрСведений\.ТекущиеКадровыеДанныеСотрудников КАК ТК/u);
+  assert.match(healEmpBody, /\[АВТОЛЕКАРЬ СОТРУДНИКИ ОШИБКА\]/u, 'Employee healer must explicitly log [АВТОЛЕКАРЬ СОТРУДНИКИ ОШИБКА] on write failures');
+  assert.match(healEmpBody, /\[АВТОЛЕКАРЬ СОТРУДНИКИ\] Проверено активных сотрудников:/u);
 
   const checkCloseIdx = bsl.indexOf('Процедура ПроверитьОшибкиЗакрытияМесяцаНаСервере()');
   const checkCloseBody = bsl.slice(checkCloseIdx, bsl.indexOf('КонецПроцедуры', checkCloseIdx));
@@ -997,9 +1027,9 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
   const loadPkgIdx = bsl.indexOf('Процедура ЗагрузитьПакетНаСервере(');
   assert.ok(loadPkgIdx > 0, 'Процедура ЗагрузитьПакетНаСервере( must exist');
   const loadPkgBody = bsl.slice(loadPkgIdx, bsl.indexOf('КонецПроцедуры', loadPkgIdx));
-  assert.match(
-    loadPkgBody,
-    /ВылечитьСправочникСотрудникиПередЗагрузкой\(ОргСсылка\);/u,
-    'ЗагрузитьПакетНаСервере must invoke ВылечитьСправочникСотрудникиПередЗагрузкой'
+  const loadPkgHealCalls = Array.from(loadPkgBody.matchAll(/ВылечитьСправочникСотрудникиПередЗагрузкой\(ОргСсылка\);/gu));
+  assert.ok(
+    loadPkgHealCalls.length >= 2,
+    'ЗагрузитьПакетНаСервере must invoke ВылечитьСправочникСотрудникиПередЗагрузкой both before and after loading documents'
   );
 });
