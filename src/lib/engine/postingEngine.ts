@@ -3749,10 +3749,10 @@ export function bindAndGenerateOperation(
   let effectiveUnitPrice = draft.unitPrice;
   if (!effectiveQty) {
     const inlineQtyMatch = draft.description.match(
-      /(\d+(?:[.,]\d+)?)\s*(?:шт\.?|штук|ед\.?|компл\.?|упак\.?|п\.?\s*м\.?|м2|м3|кв\.?\s*м|тонн|кг)(?=$|[^\p{L}])/iu
+      /((?:\d{1,3}(?:[\s\u00A0]\d{3})+|\d+)(?:[.,]\d+)?)\s*(?:шт\.?|штук|ед\.?|компл\.?|упак\.?|п\.?\s*м\.?|пог\.?\s*м\.?|м2|м3|кв\.?\s*м\.?|куб\.?\s*м\.?|тонн|кг)(?=$|[^\p{L}])/iu
     );
     if (inlineQtyMatch?.[1]) {
-      const qVal = Number(inlineQtyMatch[1].replace(',', '.'));
+      const qVal = Number(inlineQtyMatch[1].replace(/[\s\u00A0]/g, '').replace(',', '.'));
       if (Number.isFinite(qVal) && qVal > 0) effectiveQty = qVal;
     }
   }

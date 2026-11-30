@@ -360,7 +360,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Удержано",\s*ИтогУдержано\)/u);
 
   // 4.5 Build stamp in form log ONLY & Stealth Mode (Комментарий = "")
-  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v13');
+  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v14');
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v7'), false, 'Old v7 stamp must not remain in BSL');
@@ -369,6 +369,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(bsl.includes('bp30-schema-303527-v10'), false, 'Old v10 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v11'), false, 'Old v11 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v12'), false, 'Old v12 stamp must not remain in BSL');
+  assert.equal(bsl.includes('bp30-schema-303527-v13'), false, 'Old v13 stamp must not remain in BSL');
   const stampLines = bsl.split('\n').filter((line) => line.includes(BSL_LOADER_BUILD_STAMP));
   assert.ok(stampLines.length >= 1, `Build stamp ${BSL_LOADER_BUILD_STAMP} must appear in form log`);
   for (const sLine of stampLines) {
@@ -378,7 +379,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
-  assert.equal(serializedPkg.includes(BSL_LOADER_BUILD_STAMP), false, 'Package_1C.json must never contain v13 build stamp');
+  assert.equal(serializedPkg.includes(BSL_LOADER_BUILD_STAMP), false, 'Package_1C.json must never contain v14 build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v13'), false, 'Package_1C.json must never contain v13 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v12'), false, 'Package_1C.json must never contain v12 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v11'), false, 'Package_1C.json must never contain v11 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v10'), false, 'Package_1C.json must never contain v10 build stamp');
@@ -387,6 +389,35 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(serializedPkg.includes('bp30-schema-303527-v7'), false, 'Package_1C.json must never contain v7 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v6'), false, 'Package_1C.json must never contain v6 build stamp');
   assert.equal(/УстановитьЕслиЕсть\([^,]+,\s*"Комментарий",\s*"[^"]+"/u.test(bsl), false, 'Never write non-empty string literals into Комментарий');
+
+  // 4.5b Q3 2026 (July–September, ops 1–90) package completeness check
+  const q3Docs = pkg.documents.filter((d) => d.date >= '2026-07-01' && d.date <= '2026-09-30');
+  assert.ok(q3Docs.length >= 65, `Expected complete Q3 2026 document set (>= 65 docs), got ${q3Docs.length}`);
+  assert.ok(
+    q3Docs.some(
+      (d) =>
+        d.date === '2026-09-01' &&
+        d.metaType1C === 'ПринятиеКУчетуОС' &&
+        d.rows.length === 2 &&
+        d.header.assetReceiptWay1C === 'ВкладВУставныйКапитал'
+    ),
+    'Expected 01.09.2026 ПринятиеКУчетуОС with 2 Вагон-бытовка rows (ВкладВУставныйКапитал)'
+  );
+  for (const osDate of ['2026-07-19', '2026-08-03', '2026-08-12', '2026-09-12']) {
+    assert.ok(
+      q3Docs.some((d) => d.date === osDate && d.metaType1C === 'ПринятиеКУчетуОС'),
+      `Expected ${osDate} ПринятиеКУчетуОС in Q3 2026`
+    );
+  }
+  assert.ok(
+    q3Docs.some(
+      (d) =>
+        d.date === '2026-09-20' &&
+        (d.metaType1C === 'ВыдачаНаличных' || d.metaType1C === 'РасходныйКассовыйОрдер') &&
+        Math.abs(d.header.amount - 38800) < 1
+    ),
+    'Expected 20.09.2026 cash RKO material aid 38,800 ₽'
+  );
 
   // 4.6 Compatibility 8.3.4 & Balanced BSL AST blocks + zero Пока loops + zero constructor chains
   const cleanBsl = bsl
@@ -1055,11 +1086,12 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
 
   const tab4Src = fs.readFileSync(path.resolve(process.cwd(), 'src/components/Tab4Export1C.tsx'), 'utf8');
   assert.match(tab4Src, /BSL_LOADER_BUILD_STAMP/u, 'Tab4Export1C must import BSL_LOADER_BUILD_STAMP directly');
-  assert.equal(tab4Src.includes('bp30-schema-303527-v13'), false, 'Tab4Export1C must NOT hardcode stamp string');
+  assert.equal(tab4Src.includes('bp30-schema-303527-v14'), false, 'Tab4Export1C must NOT hardcode stamp string');
+  assert.equal(tab4Src.includes('bp30-schema-303527-v13'), false, 'Tab4Export1C must NOT contain old v13 stamp');
   assert.match(tab4Src, /data-testid="bsl-loader-build-stamp"/u, 'Tab4Export1C must render visible build stamp badge');
   assert.match(tab4Src, /\/api\/1c-loader\?/u, 'Tab4Export1C must download fresh BSL via /api/1c-loader');
 
-  // Scan all non-test source files in src/ and public/ to guarantee zero lingering v11/v12 stamps
+  // Scan all non-test source files in src/ and public/ to guarantee zero lingering v11/v12/v13 stamps
   const scanNoOldStamps = (dirPath: string) => {
     for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
       const full = path.join(dirPath, entry.name);
@@ -1070,6 +1102,7 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
         const content = fs.readFileSync(full, 'utf8');
         assert.equal(content.includes('bp30-schema-303527-v11'), false, `Stale v11 stamp found in ${full}`);
         assert.equal(content.includes('bp30-schema-303527-v12'), false, `Stale v12 stamp found in ${full}`);
+        assert.equal(content.includes('bp30-schema-303527-v13'), false, `Stale v13 stamp found in ${full}`);
       }
     }
   };
@@ -1142,4 +1175,44 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
     loadPkgBody,
     /НайтиСуществующийРучнойДубльДокумента\(ВидМетаРеальный,\s*ОргСсылка,\s*ДатаДокПроверка,\s*КонтрД,\s*СуммаДляСверкиДубля,\s*СотрД,\s*ДопФильтрДубля\)/u
   );
+
+  // =========================================================================
+  // 15. v14 Autopilot & Built-in Auditor Contract (Q3–Q4 2026)
+  // =========================================================================
+  // (a) Form commands & buttons: Подготовить зарплату за период + 4. Дамп ОСВ и Аналитики для аудита
+  assert.match(bsl, /КомандаПодготовитьЗарплату/u);
+  assert.match(bsl, /КнопкаПодготовитьЗарплату/u);
+  assert.match(bsl, /Процедура ПодготовитьЗарплатуЗаПериодНаКлиенте\(Команда\)/u);
+  assert.match(bsl, /Функция ПодготовитьЗарплатуЗаПериодНаСервере\(/u);
+  const prepPayIdx = bsl.indexOf('Функция ПодготовитьЗарплатуЗаПериодНаСервере(');
+  const prepPayBody = bsl.slice(prepPayIdx, bsl.indexOf('КонецФункции', prepPayIdx));
+  assert.match(prepPayBody, /Если ТабЧернЗП\.Количество\(\) > 0 И ТабЧернЗП\[0\]\.Проведен Тогда/u);
+  assert.match(prepPayBody, /ОбЧернЗП\.Записать\(РежимЗаписиДокумента\.Запись\)/u);
+  assert.equal(prepPayBody.includes('РежимЗаписиДокумента.Проведение'), false, 'ПодготовитьЗарплатуЗаПериодНаСервере must create unposted draft, never auto-post over user choice');
+  assert.match(prepPayBody, /ПроверитьЗамокПервогоКварталаБазы0\(/u);
+
+  assert.match(bsl, /КомандаДампОСВ/u);
+  assert.match(bsl, /КнопкаДампОСВ/u);
+  assert.match(bsl, /Процедура СформироватьДампОСВНаКлиенте\(Команда\)/u);
+  assert.match(bsl, /Функция СформироватьДампОСВНаСервере\(/u);
+  const dumpOsvIdx = bsl.indexOf('Функция СформироватьДампОСВНаСервере(');
+  const dumpOsvBody = bsl.slice(dumpOsvIdx, bsl.indexOf('КонецФункции', dumpOsvIdx));
+  assert.match(dumpOsvBody, /Хозрасчетный\.ОстаткиИОбороты/u);
+  assert.equal(dumpOsvBody.includes('РежимЗаписиДокумента'), false, 'СформироватьДампОСВНаСервере must be strictly read-only on 1C documents');
+
+  // (b) Per-employee payroll cost reflection (Федоров + Иванова -> 26, production -> 20.01 + monthly NG)
+  const reflIdx = bsl.indexOf('Процедура ОбновитьСпособыУчетаЗарплатыСотрудниковНаНачалоМесяца(');
+  const reflBody = bsl.slice(reflIdx, bsl.indexOf('КонецПроцедуры', reflIdx));
+  assert.match(reflBody, /Тип\("КлючИЗначение"\)/u);
+  assert.match(reflBody, /ТекущиеКадровыеДанныеСотрудников/u);
+  assert.match(reflBody, /Найти\(ФИОНРегУч,\s*"федоров"\)\s*>\s*0/u);
+  assert.match(reflBody, /Найти\(ФИОНРегУч,\s*"иванова"\)\s*>\s*0/u);
+
+  // (c) Traffic-light pre-closing verdict + 60/62 split advance check + Q3 charter capital OS + 73.03 RKO
+  assert.match(bsl, /\[СВЕТОФОР ЗАКРЫТИЯ: ЗЕЛЕНЫЙ\]/u);
+  assert.match(bsl, /\[СВЕТОФОР ЗАКРЫТИЯ: ЖЕЛТЫЙ\]/u);
+  assert.match(bsl, /\[СВЕТОФОР ЗАКРЫТИЯ: КРАСНЫЙ\]/u);
+  assert.match(bsl, /\[АУДИТ ЗАЧЕТА АВАНСОВ\]/u);
+  assert.match(bsl, /Перечисления\.СпособыПоступленияАктивов\.ВкладВУставныйКапитал/u);
+  assert.match(bsl, /Лев\(КодДтКасса,\s*2\)\s*=\s*"73"/u);
 });

@@ -284,8 +284,9 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.match(bsl, /ДобавитьМесяц\(НачалоМесяца\(МаксПериодБазы\),\s*1\)/u);
 
   // 2.6 Neutral build stamp ONLY in form log, never in documents
-  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v13');
-  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v13/u);
+  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v14');
+  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v14/u);
+  assert.equal(bsl.includes('bp30-schema-303527-v13'), false, 'Old v13 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v12'), false, 'Old v12 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v11'), false, 'Old v11 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v10'), false, 'Old v10 build stamp must not remain in BSL');
@@ -296,6 +297,7 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-may-fix-2'), false, 'Old build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-release-final-v3'), false, 'Old v3 build stamp must not remain in BSL');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v14'), false, 'Package_1C.json must never contain v14 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v13'), false, 'Package_1C.json must never contain v13 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v12'), false, 'Package_1C.json must never contain v12 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v11'), false, 'Package_1C.json must never contain v11 build stamp');
@@ -436,8 +438,8 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   const brickRowAug09 = tnAug09?.rows.find((r) => /кирпич/iu.test(r.nomenclatureName));
   const mortarRowAug09 = tnAug09?.rows.find((r) => /раствор/iu.test(r.nomenclatureName));
   assert.ok(
-    brickRowAug09?.quantity === 750 && mortarRowAug09?.quantity === 1,
-    '09.08 ТребованиеНакладная must write off 750 bricks + 1 batch of mortar'
+    brickRowAug09?.quantity === 300750 && mortarRowAug09?.quantity === 118,
+    '09.08 ТребованиеНакладная must write off all 300,750 bricks + 118 m3 of mortar'
   );
   const tnSep08 = tnDocs.find((d) => d.date === '2026-09-08');
   assert.ok(tnSep08 && tnSep08.rows[0].quantity === 1, '08.09 ТребованиеНакладная must reconcile parquet batch qty = 1');
