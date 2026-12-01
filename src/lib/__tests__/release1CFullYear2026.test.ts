@@ -284,9 +284,10 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.match(bsl, /ДобавитьМесяц\(НачалоМесяца\(МаксПериодБазы\),\s*1\)/u);
 
   // 2.6 Neutral build stamp ONLY in form log, never in documents
-  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15.1');
-  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v15\.1/u);
-  assert.equal(/bp30-schema-303527-v15(?!\.1)/u.test(bsl), false, 'Old v15.0 build stamp must not remain in BSL');
+  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15.2');
+  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v15\.2/u);
+  assert.equal(bsl.includes('bp30-schema-303527-v15.1'), false, 'Old v15.1 build stamp must not remain in BSL');
+  assert.equal(/bp30-schema-303527-v15(?!\.2)/u.test(bsl), false, 'Old v15.0/v15.1 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v14'), false, 'Old v14 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v13'), false, 'Old v13 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v12'), false, 'Old v12 build stamp must not remain in BSL');
@@ -299,6 +300,7 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-may-fix-2'), false, 'Old build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-release-final-v3'), false, 'Old v3 build stamp must not remain in BSL');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v15.2'), false, 'Package_1C.json must never contain v15.2 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v15.1'), false, 'Package_1C.json must never contain v15.1 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v15'), false, 'Package_1C.json must never contain v15 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v14'), false, 'Package_1C.json must never contain v14 build stamp');

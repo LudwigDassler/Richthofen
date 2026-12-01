@@ -360,7 +360,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Удержано",\s*ИтогУдержано\)/u);
 
   // 4.5 Build stamp in form log ONLY & Clean Traceable Комментарий
-  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15.1');
+  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15.2');
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v7'), false, 'Old v7 stamp must not remain in BSL');
@@ -371,7 +371,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(bsl.includes('bp30-schema-303527-v12'), false, 'Old v12 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v13'), false, 'Old v13 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v14'), false, 'Old v14 stamp must not remain in BSL');
-  assert.equal(/bp30-schema-303527-v15(?!\.1)/u.test(bsl), false, 'Old v15.0 stamp must not remain in BSL');
+  assert.equal(bsl.includes('bp30-schema-303527-v15.1'), false, 'Old v15.1 stamp must not remain in BSL');
+  assert.equal(/bp30-schema-303527-v15(?!\.2)/u.test(bsl), false, 'Old v15.0/v15.1 stamp must not remain in BSL');
   const stampLines = bsl.split('\n').filter((line) => line.includes(BSL_LOADER_BUILD_STAMP));
   assert.ok(stampLines.length >= 1, `Build stamp ${BSL_LOADER_BUILD_STAMP} must appear in form log`);
   for (const sLine of stampLines) {
@@ -381,7 +382,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
-  assert.equal(serializedPkg.includes(BSL_LOADER_BUILD_STAMP), false, 'Package_1C.json must never contain v15.1 build stamp');
+  assert.equal(serializedPkg.includes(BSL_LOADER_BUILD_STAMP), false, 'Package_1C.json must never contain v15.2 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v15'), false, 'Package_1C.json must never contain v15 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v14'), false, 'Package_1C.json must never contain v14 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v13'), false, 'Package_1C.json must never contain v13 build stamp');
@@ -883,8 +884,12 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /Функция СчетПоддерживаетНалоговыйУчетБП30\(СчетСсылка,/u);
   const addMovFnIdx = bsl.indexOf('Процедура ДобавитьОдноДвижениеОперацииБух(');
   const addMovFnBody = bsl.slice(addMovFnIdx, bsl.indexOf('КонецПроцедуры', addMovFnIdx));
-  assert.match(addMovFnBody, /Булево\(Движ\.СчетДт\.Налоговый\)/u, 'Must check Движ.СчетДт.Налоговый before filling *Дт NU/PR');
-  assert.match(addMovFnBody, /Булево\(Движ\.СчетКт\.Налоговый\)/u, 'Must check Движ.СчетКт.Налоговый before filling *Кт NU/PR');
+  assert.match(addMovFnBody, /Метаданные\.РегистрыБухгалтерии\.Хозрасчетный\.Ресурсы\.СуммаНУ\.ПризнакУчета\.Имя/u);
+  assert.match(addMovFnBody, /Метаданные\.РегистрыБухгалтерии\.Хозрасчетный\.Ресурсы\.СуммаПР\.ПризнакУчета\.Имя/u);
+  assert.match(addMovFnBody, /Движ\.СчетДт\[ИмяПризнакаНУ\]/u, 'Must check Движ.СчетДт[ИмяПризнакаНУ] before filling *Дт NU');
+  assert.match(addMovFnBody, /Движ\.СчетКт\[ИмяПризнакаНУ\]/u, 'Must check Движ.СчетКт[ИмяПризнакаНУ] before filling *Кт NU');
+  assert.match(addMovFnBody, /Движ\.СчетДт\[ИмяПризнакаПР\]/u, 'Must check Движ.СчетДт[ИмяПризнакаПР] before filling *Дт PR');
+  assert.match(addMovFnBody, /Движ\.СчетКт\[ИмяПризнакаПР\]/u, 'Must check Движ.СчетКт[ИмяПризнакаПР] before filling *Кт PR');
   assert.match(addMovFnBody, /СчетПоддерживаетНалоговыйУчетБП30\(Движ\.СчетДт,\s*КодДтСтр\)/u);
   assert.match(addMovFnBody, /СчетПоддерживаетНалоговыйУчетБП30\(Движ\.СчетКт,\s*КодКтСтр\)/u);
   assert.equal(addMovFnBody.includes('СуммаПРКт = СуммаДвиж'), false, 'Never populate СуммаПРКт on credit side');
@@ -1206,7 +1211,7 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
         assert.equal(content.includes('bp30-schema-303527-v12'), false, `Stale v12 stamp found in ${full}`);
         assert.equal(content.includes('bp30-schema-303527-v13'), false, `Stale v13 stamp found in ${full}`);
         assert.equal(content.includes('bp30-schema-303527-v14'), false, `Stale v14 stamp found in ${full}`);
-        assert.equal(/bp30-schema-303527-v15(?!\.1)/u.test(content), false, `Stale v15.0 stamp found in ${full}`);
+        assert.equal(/bp30-schema-303527-v15(?!\.2)/u.test(content), false, `Stale v15.0/v15.1 stamp found in ${full}`);
       }
     }
   };
@@ -1350,17 +1355,26 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
   // =========================================================================
   // 17. v15.1 Clean-April Hotfix Invariants (4 Live 1C Runtime Fixes)
   // =========================================================================
-  // 17.1 ОперацияБух .Налоговый check & zero СуммаПРКт in both ДобавитьОдноДвижениеОперацииБух and healer
+  // 17.1 v15.2 Dynamic metadata ПризнакУчета.Имя lookup (ZERO hardcoded .Налоговый anywhere in BSL) & zero СуммаПРКт in both ДобавитьОдноДвижениеОперацииБух and healer
+  assert.equal(/\.\s*Налоговый(?![А-Яа-яЁёA-Za-z0-9_])/u.test(bsl), false, 'Hardcoded .Налоговый must NEVER appear in 3.0.35.27 BSL (read ПризнакУчета.Имя from metadata)');
   const addMovFnIdx = bsl.indexOf('Процедура ДобавитьОдноДвижениеОперацииБух(');
   const addMovFnBody = bsl.slice(addMovFnIdx, bsl.indexOf('КонецПроцедуры', addMovFnIdx));
-  assert.match(addMovFnBody, /Булево\(Движ\.СчетДт\.Налоговый\)/u);
-  assert.match(addMovFnBody, /Булево\(Движ\.СчетКт\.Налоговый\)/u);
+  assert.match(addMovFnBody, /Метаданные\.РегистрыБухгалтерии\.Хозрасчетный\.Ресурсы\.СуммаНУ\.ПризнакУчета\.Имя/u);
+  assert.match(addMovFnBody, /Метаданные\.РегистрыБухгалтерии\.Хозрасчетный\.Ресурсы\.СуммаПР\.ПризнакУчета\.Имя/u);
+  assert.match(addMovFnBody, /Движ\.СчетДт\[ИмяПризнакаНУ\]/u);
+  assert.match(addMovFnBody, /Движ\.СчетКт\[ИмяПризнакаНУ\]/u);
+  assert.match(addMovFnBody, /Движ\.СчетДт\[ИмяПризнакаПР\]/u);
+  assert.match(addMovFnBody, /Движ\.СчетКт\[ИмяПризнакаПР\]/u);
   assert.equal(addMovFnBody.includes('Движ.СуммаПРКт = СуммаДвиж'), false, 'ДобавитьОдноДвижениеОперацииБух must never write non-zero СуммаПРКт');
   const healNuFnIdx = bsl.indexOf('Процедура ВылечитьНулевыеСуммыНУВОперацияхБухПериода(');
   const healNuFnBody = bsl.slice(healNuFnIdx, bsl.indexOf('КонецПроцедуры', healNuFnIdx));
   assert.equal(healNuFnBody.includes('ДвЛеч.СуммаПРКт = СумДвЛеч'), false, 'Healer must never write СуммаПРКт');
-  assert.match(healNuFnBody, /Булево\(ДвЛеч\.СчетДт\.Налоговый\)/u);
-  assert.match(healNuFnBody, /Булево\(ДвЛеч\.СчетКт\.Налоговый\)/u);
+  assert.match(healNuFnBody, /Метаданные\.РегистрыБухгалтерии\.Хозрасчетный\.Ресурсы\.СуммаНУ\.ПризнакУчета\.Имя/u);
+  assert.match(healNuFnBody, /Метаданные\.РегистрыБухгалтерии\.Хозрасчетный\.Ресурсы\.СуммаПР\.ПризнакУчета\.Имя/u);
+  assert.match(healNuFnBody, /ДвЛеч\.СчетДт\[ИмяПризнакаНУ\]/u);
+  assert.match(healNuFnBody, /ДвЛеч\.СчетКт\[ИмяПризнакаНУ\]/u);
+  assert.match(healNuFnBody, /ДвЛеч\.СчетДт\[ИмяПризнакаПР\]/u);
+  assert.match(healNuFnBody, /ДвЛеч\.СчетКт\[ИмяПризнакаПР\]/u);
 
   // 17.2 Zero reserved 1C query keyword table aliases (e.g. "КАК В ") & Вед alias for payroll statements
   assert.equal(/\bКАК\s+В\s+(?:ГДЕ|ПО|ЛЕВОЕ|ПРАВОЕ|ВНУТРЕННЕЕ|УПОРЯДОЧИТЬ)/iu.test(bsl), false, 'Reserved 1C keyword В must never be used as a query table alias');
