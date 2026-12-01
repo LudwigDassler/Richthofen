@@ -360,7 +360,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Удержано",\s*ИтогУдержано\)/u);
 
   // 4.5 Build stamp in form log ONLY & Clean Traceable Комментарий
-  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15');
+  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15.1');
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v7'), false, 'Old v7 stamp must not remain in BSL');
@@ -371,6 +371,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(bsl.includes('bp30-schema-303527-v12'), false, 'Old v12 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v13'), false, 'Old v13 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v14'), false, 'Old v14 stamp must not remain in BSL');
+  assert.equal(/bp30-schema-303527-v15(?!\.1)/u.test(bsl), false, 'Old v15.0 stamp must not remain in BSL');
   const stampLines = bsl.split('\n').filter((line) => line.includes(BSL_LOADER_BUILD_STAMP));
   assert.ok(stampLines.length >= 1, `Build stamp ${BSL_LOADER_BUILD_STAMP} must appear in form log`);
   for (const sLine of stampLines) {
@@ -380,7 +381,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
-  assert.equal(serializedPkg.includes(BSL_LOADER_BUILD_STAMP), false, 'Package_1C.json must never contain v15 build stamp');
+  assert.equal(serializedPkg.includes(BSL_LOADER_BUILD_STAMP), false, 'Package_1C.json must never contain v15.1 build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v15'), false, 'Package_1C.json must never contain v15 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v14'), false, 'Package_1C.json must never contain v14 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v13'), false, 'Package_1C.json must never contain v13 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v12'), false, 'Package_1C.json must never contain v12 build stamp');
@@ -861,7 +863,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /Число\(ПолучитьИзСоответствия\(КартаДоходаСНачГода,/u);
   assert.match(bsl, /Число\(ПолучитьИзСоответствия\(КартаИспИмущФЛ,/u);
 
-  // 8.2 СчетВедетНалоговыйУчет & ДобавитьОдноДвижениеОперацииБух (never rely on СчетДт.Налоговый / СчетКт.Налоговый)
+  // 8.2 СчетВедетНалоговыйУчет & СчетПоддерживаетНалоговыйУчетБП30 & ДобавитьОдноДвижениеОперацииБух
   const taxAccFnIdx = bsl.indexOf('Функция СчетВедетНалоговыйУчет(');
   assert.ok(taxAccFnIdx >= 0, 'BSL must define Функция СчетВедетНалоговыйУчет(КодСчетаСтр)');
   const taxAccFnBody = bsl.slice(taxAccFnIdx, bsl.indexOf('КонецФункции', taxAccFnIdx));
@@ -871,19 +873,22 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   ]) {
     assert.match(taxAccFnBody, new RegExp(`Преф2\\s*=\\s*"${taxPrefix}"`, 'u'));
   }
-  for (const nonTaxPrefix of ['50', '51', '52', '68', '69', '70', '75', '80', '99']) {
+  for (const nonTaxPrefix of ['19', '50', '51', '52', '68', '69', '70', '75', '80', '99']) {
     assert.match(taxAccFnBody, new RegExp(`Преф2\\s*=\\s*"${nonTaxPrefix}"`, 'u'));
   }
+  for (const nonTaxExact of ['99.02.3', '99.09', '76.02', '76.41', '76.АВ', '76.ВА']) {
+    assert.ok(taxAccFnBody.includes(`"${nonTaxExact}"`), `СчетВедетНалоговыйУчет must explicitly block ${nonTaxExact}`);
+  }
 
+  assert.match(bsl, /Функция СчетПоддерживаетНалоговыйУчетБП30\(СчетСсылка,/u);
   const addMovFnIdx = bsl.indexOf('Процедура ДобавитьОдноДвижениеОперацииБух(');
   const addMovFnBody = bsl.slice(addMovFnIdx, bsl.indexOf('КонецПроцедуры', addMovFnIdx));
-  assert.equal(
-    /\.Налоговый\b/u.test(addMovFnBody),
-    false,
-    'ДобавитьОдноДвижениеОперацииБух must NOT rely on СчетДт.Налоговый / СчетКт.Налоговый in 3.0.35.27'
-  );
-  assert.match(addMovFnBody, /СчетВедетНалоговыйУчет\(КодДтСтр\)/u);
-  assert.match(addMovFnBody, /СчетВедетНалоговыйУчет\(КодКтСтр\)/u);
+  assert.match(addMovFnBody, /Булево\(Движ\.СчетДт\.Налоговый\)/u, 'Must check Движ.СчетДт.Налоговый before filling *Дт NU/PR');
+  assert.match(addMovFnBody, /Булево\(Движ\.СчетКт\.Налоговый\)/u, 'Must check Движ.СчетКт.Налоговый before filling *Кт NU/PR');
+  assert.match(addMovFnBody, /СчетПоддерживаетНалоговыйУчетБП30\(Движ\.СчетДт,\s*КодДтСтр\)/u);
+  assert.match(addMovFnBody, /СчетПоддерживаетНалоговыйУчетБП30\(Движ\.СчетКт,\s*КодКтСтр\)/u);
+  assert.equal(addMovFnBody.includes('СуммаПРКт = СуммаДвиж'), false, 'Never populate СуммаПРКт on credit side');
+  assert.match(addMovFnBody, /Лев\(КодДтСтр,\s*2\)\s*<>\s*"99"/u, 'Never populate СуммаПР on 99.* accounts');
   assert.match(addMovFnBody, /\[ОПЕРАЦИЯ БУХ НУ\] Ошибка заполнения СуммаНУ\/ПР/u);
   assert.match(bsl, /Процедура ВылечитьНулевыеСуммыНУВОперацияхБухПериода\(/u);
 
@@ -929,7 +934,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
     pnrsBody,
     /ИЗ РегистрБухгалтерии\.Хозрасчетный\.Остатки\(&ГраницаОст,\s*Счет\s*=\s*&Счет7609,\s*,\s*Организация\s*=\s*&Организация\s+И\s+Субконто1\s*=\s*&Контрагент\)/u
   );
-  assert.match(pnrsBody, /Если\s+ЖивОст76Векс\s*>\s*0\.01\s+И\s+РазнОст76\s*<\s*1\s+Тогда[\s\S]*?СуммаШапки\s*=\s*ЖивОст76Векс;/u);
+  assert.match(pnrsBody, /Если\s+ЖивОст76Векс\s*>\s*0\.01\s+И\s+РазнОст76\s*<\s*5\s+Тогда[\s\S]*?СуммаШапки\s*=\s*ЖивОст76Векс;/u);
 
   const ssrsCallIdx = ssrsBody.indexOf(
     'УстановитьКоррСчетБанкаКассыПоМетаданным(ДокОбъект, СчПрочС, Ложь, Истина, СуммаШапки, СтатьяДДСС, ПодразделениеОрг)'
@@ -999,6 +1004,31 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
     ),
     'Expected property tax deduction notice № 747 (ИФНС 7816, code 311, 2,000,000 ₽)'
   );
+
+  // 9.5 v15.1 Package_1C.json April Hotfix Invariants: 2026-04-04 ОперацияБух (99.02.3/76.02 = 5,000 ₽) & 2026-04-30 Bank SPB 76.09 = 11,210.84 ₽ sorted AFTER ОперацияБух
+  const apr04OpDoc = pkg.documents.find(
+    (d) => d.date === '2026-04-04' && d.metaType1C === 'ОперацияБух'
+  );
+  assert.ok(apr04OpDoc, '2026-04-04 ОперацияБух (203,710 ₽) must exist in Package_1C.json');
+  assert.ok(
+    apr04OpDoc.entries.some((e) => e.debit === '99.02.3' && e.credit === '76.02' && e.amount === 5000),
+    '2026-04-04 ОперацияБух must contain Дт 99.02.3 Кт 76.02 = 5,000 ₽'
+  );
+  const apr30AccrualIdx = pkg.documents.findIndex(
+    (d) =>
+      d.date === '2026-04-30' &&
+      d.metaType1C === 'ОперацияБух' &&
+      d.entries.some((e) => e.debit === '76.09' && e.credit === '91.01' && Math.abs(e.amount - 7643.84) < 0.01)
+  );
+  const apr30BankInIdx = pkg.documents.findIndex(
+    (d) =>
+      d.date === '2026-04-30' &&
+      d.metaType1C === 'ПоступлениеНаРасчетныйСчет' &&
+      d.header.creditAccount === '76.09'
+  );
+  assert.ok(apr30AccrualIdx >= 0, '30.04.2026 ОперацияБух (76.09 -> 91.01, 7,643.84 ₽) must exist');
+  assert.ok(apr30BankInIdx > apr30AccrualIdx, '30.04.2026 ПоступлениеНаРасчетныйСчет (76.09) must sort AFTER ОперацияБух interest accrual');
+  assert.equal(pkg.documents[apr30BankInIdx].header.amount, 11210.84, '30.04.2026 76.09 receipt must be 11,210.84 ₽ (zero 0.12 tail)');
 });
 
 test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 76.41 alimony split, MOL & payroll reflection, OS 01.01 lookup, and БезУчетаВыручки audit', () => {
@@ -1176,6 +1206,7 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
         assert.equal(content.includes('bp30-schema-303527-v12'), false, `Stale v12 stamp found in ${full}`);
         assert.equal(content.includes('bp30-schema-303527-v13'), false, `Stale v13 stamp found in ${full}`);
         assert.equal(content.includes('bp30-schema-303527-v14'), false, `Stale v14 stamp found in ${full}`);
+        assert.equal(/bp30-schema-303527-v15(?!\.1)/u.test(content), false, `Stale v15.0 stamp found in ${full}`);
       }
     }
   };
@@ -1315,4 +1346,45 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
     assert.match(strictAuditBody, new RegExp(`\\[ИНВАРИАНТ ${inv}: OK\\]`, 'u'));
   }
   assert.match(strictAuditBody, /\[ЖЕСТКИЙ АУДИТ v15: ПРОЙДЕН \(0 ошибок\)\]/u);
+
+  // =========================================================================
+  // 17. v15.1 Clean-April Hotfix Invariants (4 Live 1C Runtime Fixes)
+  // =========================================================================
+  // 17.1 ОперацияБух .Налоговый check & zero СуммаПРКт in both ДобавитьОдноДвижениеОперацииБух and healer
+  const addMovFnIdx = bsl.indexOf('Процедура ДобавитьОдноДвижениеОперацииБух(');
+  const addMovFnBody = bsl.slice(addMovFnIdx, bsl.indexOf('КонецПроцедуры', addMovFnIdx));
+  assert.match(addMovFnBody, /Булево\(Движ\.СчетДт\.Налоговый\)/u);
+  assert.match(addMovFnBody, /Булево\(Движ\.СчетКт\.Налоговый\)/u);
+  assert.equal(addMovFnBody.includes('Движ.СуммаПРКт = СуммаДвиж'), false, 'ДобавитьОдноДвижениеОперацииБух must never write non-zero СуммаПРКт');
+  const healNuFnIdx = bsl.indexOf('Процедура ВылечитьНулевыеСуммыНУВОперацияхБухПериода(');
+  const healNuFnBody = bsl.slice(healNuFnIdx, bsl.indexOf('КонецПроцедуры', healNuFnIdx));
+  assert.equal(healNuFnBody.includes('ДвЛеч.СуммаПРКт = СумДвЛеч'), false, 'Healer must never write СуммаПРКт');
+  assert.match(healNuFnBody, /Булево\(ДвЛеч\.СчетДт\.Налоговый\)/u);
+  assert.match(healNuFnBody, /Булево\(ДвЛеч\.СчетКт\.Налоговый\)/u);
+
+  // 17.2 Zero reserved 1C query keyword table aliases (e.g. "КАК В ") & Вед alias for payroll statements
+  assert.equal(/\bКАК\s+В\s+(?:ГДЕ|ПО|ЛЕВОЕ|ПРАВОЕ|ВНУТРЕННЕЕ|УПОРЯДОЧИТЬ)/iu.test(bsl), false, 'Reserved 1C keyword В must never be used as a query table alias');
+  assert.match(bsl, /ИЗ Документ\."\s*\+\s*ИмяМДВед\s*\+\s*" КАК Вед ГДЕ НЕ Вед\.ПометкаУдаления/u);
+
+  // 17.3 ПоступлениеНаРасчетныйСчет (ПрочееПоступление) stamped at 20:30:00 (after 20:00:00 ОперацияБух)
+  assert.match(
+    bsl,
+    /ВидСтр\s*=\s*"ПоступлениеНаРасчетныйСчет"\s*И\s*ВидОпЧист\s*=\s*"ПрочееПоступление"[\s\S]{0,80}Дата\(ГД,\s*МД,\s*ДД,\s*20,\s*30,\s*0\)/u
+  );
+
+  // 17.4 Автолекарь Q2 & Жесткий аудит: zero Услуги.СтатьяЗатрат, zero base-table Хозрасчетный queries with СубконтоДт1..3/Кт1..3, zero recordset .СубконтоДт1..3
+  assert.equal(/СтрУЛ\.СтатьяЗатрат/u.test(bsl), false, 'ПоступлениеТоваровУслуг.Услуги in 3.0.35.27 uses Субконто1..3, never СтатьяЗатрат');
+  const q2HealerIdx = bsl.indexOf('Процедура АвтолекарьQ2НаСервере(');
+  const q2HealerBody = bsl.slice(q2HealerIdx, bsl.indexOf('КонецПроцедуры', q2HealerIdx));
+  assert.match(q2HealerBody, /"Субконто"\s*\+\s*Строка\(ИндСтУсл\)/u);
+  assert.equal(/ПрИспр\.Субконто(?:Дт|Кт)[123]|ПрВ\.Субконто(?:Дт|Кт)[123]|ПрСРОЛ\.Субконто(?:Дт|Кт)[123]|Зап68\.Субконто(?:Дт|Кт)[123]/u.test(q2HealerBody), false, 'Accounting recordsets must use .СубконтоДт[ВидСубконто]');
+  for (const bslLine of bsl.split('\n')) {
+    if (/ИЗ\s+РегистрБухгалтерии\.Хозрасчетный\s+КАК\b/iu.test(bslLine)) {
+      assert.equal(
+        /Субконто(?:Дт|Кт)[123]/u.test(bslLine),
+        false,
+        `Base table РегистрБухгалтерии.Хозрасчетный has no СубконтоДт1..3/Кт1..3 columns (use ДвиженияССубконто): ${bslLine}`
+      );
+    }
+  }
 });

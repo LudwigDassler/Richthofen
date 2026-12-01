@@ -284,8 +284,9 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.match(bsl, /ДобавитьМесяц\(НачалоМесяца\(МаксПериодБазы\),\s*1\)/u);
 
   // 2.6 Neutral build stamp ONLY in form log, never in documents
-  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15');
-  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v15/u);
+  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15.1');
+  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v15\.1/u);
+  assert.equal(/bp30-schema-303527-v15(?!\.1)/u.test(bsl), false, 'Old v15.0 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v14'), false, 'Old v14 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v13'), false, 'Old v13 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v12'), false, 'Old v12 build stamp must not remain in BSL');
@@ -298,6 +299,7 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-may-fix-2'), false, 'Old build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-release-final-v3'), false, 'Old v3 build stamp must not remain in BSL');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v15.1'), false, 'Package_1C.json must never contain v15.1 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v15'), false, 'Package_1C.json must never contain v15 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v14'), false, 'Package_1C.json must never contain v14 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v13'), false, 'Package_1C.json must never contain v13 build stamp');
@@ -524,7 +526,7 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.match(bsl, /Движ\.СуммаНУДт\s*=\s*СуммаДвиж/u);
   assert.match(bsl, /Движ\.СуммаНУКт\s*=\s*СуммаДвиж/u);
   assert.match(bsl, /Движ\.СуммаПРДт\s*=\s*СуммаДвиж/u);
-  assert.match(bsl, /КодДтСтр\s*=\s*"99\.02\.3"/u);
+  assert.match(bsl, /Лев\(КодДтСтр,\s*2\)\s*<>\s*"99"/u);
   const interestManualDocs = pkg.documents.filter(
     (d) =>
       d.metaType1C === 'ОперацияБух' &&

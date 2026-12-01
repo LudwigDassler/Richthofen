@@ -511,6 +511,14 @@ function getIntraDaySortPhase(op: QueuedOperation): number {
   const hasAdvanceEntry = op.entries.some(
     (e) => e.debit === '60.02' || e.credit === '62.02'
   );
+  const isOtherReceipt7609 =
+    op.category === 'bank_in' &&
+    !hasAdvanceEntry &&
+    op.entries.some((e) => e.debit === '51' && e.credit === '76.09');
+  if (isOtherReceipt7609) {
+    // Promissory note / 76.09 interest receipts must post AFTER same-day ОперацияБух (phase 50)
+    return 55;
+  }
   if (
     hasAdvanceEntry ||
     op.category === 'bank_in' ||
@@ -4080,6 +4088,22 @@ export function build1CTransferPackage(
         description: sanitizeClean1CComment(e.description || op.description || ''),
         nonDeductibleForProfitTax: Boolean(e.nonDeductibleForProfitTax),
       });
+    }
+
+    // Base 0 on 01.04.2026 holds 3,567.00 ₽ on 76.09 (ПАО Банк «Санкт-Петербург»);
+    // April accrued interest is 7,643.84 ₽, so exact 30.04.2026 receipt is 11,210.84 ₽ (zero 0.12 ₽ credit tail).
+    if (
+      opDate === `${reportingYear}-04-30` &&
+      metaType1C === 'ПоступлениеНаРасчетныйСчет' &&
+      header.creditAccount === '76.09' &&
+      Math.abs((header.amount || 0) - 11210.96) < 0.05
+    ) {
+      header.amount = 11210.84;
+      for (const ent of entries) {
+        if (ent.debit === '51' && ent.credit === '76.09' && Math.abs(ent.amount - 11210.96) < 0.05) {
+          ent.amount = 11210.84;
+        }
+      }
     }
 
     const isSingleProfitTax68041Doc =
