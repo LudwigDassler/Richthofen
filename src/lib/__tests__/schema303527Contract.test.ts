@@ -359,8 +359,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Начислено",\s*ИтогНачислено\)/u);
   assert.match(bsl, /УстановитьЕслиЕсть\(ДокОбъект,\s*"Удержано",\s*ИтогУдержано\)/u);
 
-  // 4.5 Build stamp in form log ONLY & Stealth Mode (Комментарий = "")
-  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v14');
+  // 4.5 Build stamp in form log ONLY & Clean Traceable Комментарий
+  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15');
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v6'), false, 'Old v6 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v7'), false, 'Old v7 stamp must not remain in BSL');
@@ -370,6 +370,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.equal(bsl.includes('bp30-schema-303527-v11'), false, 'Old v11 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v12'), false, 'Old v12 stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v13'), false, 'Old v13 stamp must not remain in BSL');
+  assert.equal(bsl.includes('bp30-schema-303527-v14'), false, 'Old v14 stamp must not remain in BSL');
   const stampLines = bsl.split('\n').filter((line) => line.includes(BSL_LOADER_BUILD_STAMP));
   assert.ok(stampLines.length >= 1, `Build stamp ${BSL_LOADER_BUILD_STAMP} must appear in form log`);
   for (const sLine of stampLines) {
@@ -379,7 +380,8 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
       `Build stamp must appear ONLY in form log, never in 1C DB fields: ${sLine}`
     );
   }
-  assert.equal(serializedPkg.includes(BSL_LOADER_BUILD_STAMP), false, 'Package_1C.json must never contain v14 build stamp');
+  assert.equal(serializedPkg.includes(BSL_LOADER_BUILD_STAMP), false, 'Package_1C.json must never contain v15 build stamp');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v14'), false, 'Package_1C.json must never contain v14 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v13'), false, 'Package_1C.json must never contain v13 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v12'), false, 'Package_1C.json must never contain v12 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v11'), false, 'Package_1C.json must never contain v11 build stamp');
@@ -491,13 +493,31 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
   assert.match(bsl, /Процедура\s+ЗаполнитьСубконтоСтрокиУслугПТУ\(/u);
   assert.match(bsl, /Функция\s+ОпределитьСогласованнуюНоменклатурнуюГруппуМесяца\(/u);
 
-  // Verify April 2026 Package_1C.json synchronizes 20.01 direct costs and 90.01.1 revenue on the same monthly nomenclatureGroup
-  const aprilSalesDocs = pkg.documents.filter(
-    (d) => d.date >= '2026-04-01' && d.date <= '2026-04-30' && d.metaType1C === 'РеализацияТоваровУслуг'
+  // Verify April 2026 Package_1C.json synchronizes 20.01 direct costs and 90.01.1 works revenue on the same monthly nomenclatureGroup
+  const aprilWorksSalesDocs = pkg.documents.filter(
+    (d) =>
+      d.date >= '2026-04-01' &&
+      d.date <= '2026-04-30' &&
+      d.metaType1C === 'РеализацияТоваровУслуг' &&
+      d.header.operationKind1C === 'Услуги'
   );
-  assert.ok(aprilSalesDocs.length >= 1, 'Expected April 2026 РеализацияТоваровУслуг');
-  const aprilTargetNg = aprilSalesDocs[0].rows[0]?.nomenclatureGroup || '';
-  assert.equal(aprilTargetNg, 'Реконструкция кровли', 'April 2026 revenue nomenclatureGroup must be Реконструкция кровли');
+  assert.ok(aprilWorksSalesDocs.length >= 1, 'Expected April 2026 works РеализацияТоваровУслуг (Услуги)');
+  const aprilTargetNg = aprilWorksSalesDocs[0].rows[0]?.nomenclatureGroup || '';
+  assert.equal(aprilTargetNg, 'Реконструкция кровли', 'April 2026 works revenue nomenclatureGroup must be Реконструкция кровли');
+  const aprilGoodsSalesDocs = pkg.documents.filter(
+    (d) =>
+      d.date >= '2026-04-01' &&
+      d.date <= '2026-04-30' &&
+      d.metaType1C === 'РеализацияТоваровУслуг' &&
+      d.header.operationKind1C === 'Товары'
+  );
+  for (const gDoc of aprilGoodsSalesDocs) {
+    assert.equal(
+      gDoc.rows[0]?.nomenclatureGroup,
+      'Основная номенклатурная группа',
+      'April 2026 41.01 goods resale must stay isolated on Основная номенклатурная группа'
+    );
+  }
   const april2001Docs = pkg.documents.filter(
     (d) =>
       d.date >= '2026-04-01' &&
@@ -759,7 +779,7 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
     false,
     'СписаниеСРасчетногоСчета (ПеречислениеПодотчетномуЛицу) must set ФизЛицо, NEVER Контрагент = СотрСтруктура.ФизЛицо'
   );
-  assert.match(bsl, /ЭтоПТУ7609\s*=\s*\(СокрЛП\(КодКтШапки\)\s*=\s*"76\.09"\)/u);
+  assert.match(bsl, /ЭтоПТУ7609\s*=\s*\(СокрЛП\(КодКтШапки\)\s*=\s*"76\.09"/u);
   assert.match(bsl, /СоздатьСвязанноеСписаниеПриНемедленнойОплате\(/u);
   const pfrFnIdx = bsl.indexOf('Функция ПолучитьСтавкуПФРБазы(');
   const pfrFnBody = bsl.slice(pfrFnIdx, bsl.indexOf('КонецФункции', pfrFnIdx));
@@ -928,6 +948,57 @@ test('Strict 1-to-1 Contract Test against schema_min.json (Бухгалтери�
     createNativeBody,
     /ДокОбъект\.Записать\(РежимЗаписиДокумента\.Проведение\);[\s\S]*?ВЫБРАТЬ ПЕРВЫЕ 1 Сумма ИЗ РегистрБухгалтерии\.Хозрасчетный ГДЕ Регистратор = &Ссылка[\s\S]*?\[ОШИБКА 0 ПРОВОДОК\]/u
   );
+
+  // 9.4 v15 Package_1C.json Contract: Zero self-named contracts, traceable [Q# Оп.##] comments, SRO 30.06 76.09 contract 44, Promissory note contracts, and 09.09 notice 747
+  const cpByKey = new Map(pkg.catalogs.counterparties.map((cp) => [cp.key, cp]));
+  for (const c of pkg.catalogs.contracts) {
+    const owner = cpByKey.get(c.counterpartyKey);
+    if (owner) {
+      const normContract = c.name.replace(/[«»"'`.,\s]|ООО|АО|ПАО|ЗАО|ИП/giu, '').toLowerCase();
+      const normOwner = owner.name.replace(/[«»"'`.,\s]|ООО|АО|ПАО|ЗАО|ИП/giu, '').toLowerCase();
+      assert.notEqual(
+        normContract,
+        normOwner,
+        `Contract must never be self-named after counterparty: "${c.name}" for "${owner.name}"`
+      );
+    }
+  }
+  assert.ok(
+    pkg.documents.some((d) => /^\[Q\d+\s+Оп\.\d+\]/u.test(d.comment)),
+    'Package_1C.json documents must carry traceable [Q# Оп.##] comments'
+  );
+  const sroJuneDoc = pkg.documents.find(
+    (d) => d.date === '2026-06-30' && d.header.amount > 0 && /союз\s*строителей|сро/iu.test(d.comment) && d.metaType1C === 'ПоступлениеТоваровУслуг'
+  );
+  assert.ok(sroJuneDoc, 'Expected 30.06.2026 SRO Союз строителей ПоступлениеТоваровУслуг document');
+  assert.equal(sroJuneDoc.header.creditAccount, '76.09', '30.06 SRO must use 76.09 settlement account, not 60.01');
+  const sroContract = pkg.catalogs.contracts.find((c) => c.key === sroJuneDoc.header.contractKey);
+  assert.equal(sroContract?.name, '44 от 23.03.2026', '30.06 SRO must bind strictly to Base 0 contract "44 от 23.03.2026"');
+
+  for (const vDate of ['2026-04-30', '2026-05-31', '2026-07-03']) {
+    const vDoc = pkg.documents.find(
+      (d) => d.date === vDate && d.metaType1C === 'ОперацияБух' && d.entries.some((e) => e.debit === '76.09' && e.credit === '91.01')
+    );
+    assert.ok(vDoc, `Expected promissory note interest ОперацияБух on ${vDate}`);
+    const vCtr = pkg.catalogs.contracts.find((c) => c.key === vDoc.header.contractKey);
+    assert.equal(vCtr?.name, 'Вексель 15% от 17.03.2026', `${vDate} note interest must bind to "Вексель 15% от 17.03.2026"`);
+  }
+  for (const vDateQ3 of ['2026-08-31', '2026-09-03', '2026-09-09']) {
+    const vDocQ3 = pkg.documents.find(
+      (d) => d.date === vDateQ3 && d.metaType1C === 'ОперацияБух' && d.entries.some((e) => e.debit === '76.09' && e.credit === '91.01')
+    );
+    assert.ok(vDocQ3, `Expected August promissory note interest ОперацияБух on ${vDateQ3}`);
+    const vCtrQ3 = pkg.catalogs.contracts.find((c) => c.key === vDocQ3.header.contractKey);
+    assert.equal(vCtrQ3?.name, 'Договор по векселям от 13.08.2026', `${vDateQ3} note interest must bind to "Договор по векселям от 13.08.2026"`);
+  }
+
+  assert.ok(Object.keys(pkg.monthlyPayrollReflection ?? {}).length >= 6, 'Expected monthlyPayrollReflection schedule in Package_1C.json');
+  assert.ok(
+    pkg.propertyTaxDeductionNotices?.some(
+      (n) => n.noticeNumber === '747' && n.taxAuthorityCode === '7816' && n.deductionCode === '311' && n.propertyAmount === 2000000
+    ),
+    'Expected property tax deduction notice № 747 (ИФНС 7816, code 311, 2,000,000 ₽)'
+  );
 });
 
 test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 76.41 alimony split, MOL & payroll reflection, OS 01.01 lookup, and БезУчетаВыручки audit', () => {
@@ -1086,12 +1157,13 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
 
   const tab4Src = fs.readFileSync(path.resolve(process.cwd(), 'src/components/Tab4Export1C.tsx'), 'utf8');
   assert.match(tab4Src, /BSL_LOADER_BUILD_STAMP/u, 'Tab4Export1C must import BSL_LOADER_BUILD_STAMP directly');
-  assert.equal(tab4Src.includes('bp30-schema-303527-v14'), false, 'Tab4Export1C must NOT hardcode stamp string');
+  assert.equal(tab4Src.includes('bp30-schema-303527-v15'), false, 'Tab4Export1C must NOT hardcode v15 stamp string');
+  assert.equal(tab4Src.includes('bp30-schema-303527-v14'), false, 'Tab4Export1C must NOT contain old v14 stamp');
   assert.equal(tab4Src.includes('bp30-schema-303527-v13'), false, 'Tab4Export1C must NOT contain old v13 stamp');
   assert.match(tab4Src, /data-testid="bsl-loader-build-stamp"/u, 'Tab4Export1C must render visible build stamp badge');
   assert.match(tab4Src, /\/api\/1c-loader\?/u, 'Tab4Export1C must download fresh BSL via /api/1c-loader');
 
-  // Scan all non-test source files in src/ and public/ to guarantee zero lingering v11/v12/v13 stamps
+  // Scan all non-test source files in src/ and public/ to guarantee zero lingering v11/v12/v13/v14 stamps
   const scanNoOldStamps = (dirPath: string) => {
     for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
       const full = path.join(dirPath, entry.name);
@@ -1103,6 +1175,7 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
         assert.equal(content.includes('bp30-schema-303527-v11'), false, `Stale v11 stamp found in ${full}`);
         assert.equal(content.includes('bp30-schema-303527-v12'), false, `Stale v12 stamp found in ${full}`);
         assert.equal(content.includes('bp30-schema-303527-v13'), false, `Stale v13 stamp found in ${full}`);
+        assert.equal(content.includes('bp30-schema-303527-v14'), false, `Stale v14 stamp found in ${full}`);
       }
     }
   };
@@ -1215,4 +1288,31 @@ test('10. v11 Full-year (06.2026–12.2026) safeguards: 68.04.1 budget levels, 7
   assert.match(bsl, /\[АУДИТ ЗАЧЕТА АВАНСОВ\]/u);
   assert.match(bsl, /Перечисления\.СпособыПоступленияАктивов\.ВкладВУставныйКапитал/u);
   assert.match(bsl, /Лев\(КодДтКасса,\s*2\)\s*=\s*"73"/u);
+
+  // =========================================================================
+  // 16. v15 Zero-Defect Q2 Auto-Healer & 6-Invariant Strict Auditor (BSL)
+  // =========================================================================
+  assert.match(bsl, /КомандаАвтолекарьQ2/u);
+  assert.match(bsl, /КнопкаАвтолекарьQ2/u);
+  assert.match(bsl, /Процедура АвтолекарьQ2НаКлиенте\(Команда\)/u);
+  assert.match(bsl, /Процедура АвтолекарьQ2НаСервере\(\)/u);
+  assert.match(bsl, /КомандаЖесткийАудит6Инвариантов/u);
+  assert.match(bsl, /КнопкаЖесткийАудит6Инвариантов/u);
+  assert.match(bsl, /Процедура ЖесткийАудитАналитикиНаКлиенте\(Команда\)/u);
+  assert.match(bsl, /Процедура ЖесткийАудитАналитикиНаСервере\(\)/u);
+  assert.match(bsl, /Функция СоздатьВыплатуЗППоРаботникам70\(/u);
+  assert.match(bsl, /Процедура ПересчитатьИнвентаризациюНЗППоФакту2001\(/u);
+  assert.match(bsl, /Функция СинхронизироватьМетодыПрямыхРасходовНУ2026\(/u);
+  assert.match(bsl, /mapping_report_/u);
+  assert.match(bsl, /Перечисления\.УровниБюджетов\.ФедеральныйБюджет/u);
+  assert.match(bsl, /Перечисления\.УровниБюджетов\.РегиональныйБюджет/u);
+
+  const strictAuditIdx = bsl.indexOf('Процедура ЖесткийАудитАналитикиНаСервере(');
+  assert.ok(strictAuditIdx > 0, 'ЖесткийАудитАналитикиНаСервере must exist');
+  const strictAuditBody = bsl.slice(strictAuditIdx, bsl.indexOf('КонецПроцедуры', strictAuditIdx));
+  assert.equal(strictAuditBody.includes('РежимЗаписиДокумента'), false, 'ЖесткийАудитАналитикиНаСервере must be strictly read-only');
+  for (let inv = 1; inv <= 6; inv++) {
+    assert.match(strictAuditBody, new RegExp(`\\[ИНВАРИАНТ ${inv}: OK\\]`, 'u'));
+  }
+  assert.match(strictAuditBody, /\[ЖЕСТКИЙ АУДИТ v15: ПРОЙДЕН \(0 ошибок\)\]/u);
 });

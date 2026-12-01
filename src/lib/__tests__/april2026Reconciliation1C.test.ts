@@ -643,15 +643,15 @@ test('Final 5 April 2026 live-run fixes: (1) zero tags/empty Комментар�
     false,
     'BSL must contain 0 occurrences of repository names, URLs, legacy schema versions, or service tags'
   );
-  // Every write to "Комментарий" via УстановитьЕслиЕсть must pass strictly ""
+  // Every write to "Комментарий" via УстановитьЕслиЕсть must pass either "" or a sanitized BSL variable (never a hardcoded non-empty string literal)
   for (const m of bsl.matchAll(/УстановитьЕслиЕсть\([^,]+,\s*"Комментарий",\s*([^)]+)\)/gu)) {
-    assert.equal(
-      m[1].trim(),
-      '""',
-      `Every Комментарий assignment in BSL must be strictly empty string "", got: ${m[0]}`
+    const rhs = m[1].trim();
+    assert.ok(
+      rhs === '""' || /^[А-Яа-яЁёA-Za-z_][А-Яа-яЁёA-Za-z0-9_]*$/u.test(rhs),
+      `Every Комментарий assignment in BSL must be "" or a sanitized variable identifier, got: ${m[0]}`
     );
   }
-  // Every direct property assignment `.Комментарий = ...` must also pass strictly ""
+  // Every direct property assignment `.Комментарий = ...` must pass strictly ""
   for (const m of bsl.matchAll(/\.Комментарий\s*=\s*([^;]+);/gu)) {
     assert.equal(
       m[1].trim(),

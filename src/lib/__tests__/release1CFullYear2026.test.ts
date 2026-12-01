@@ -284,8 +284,9 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.match(bsl, /ДобавитьМесяц\(НачалоМесяца\(МаксПериодБазы\),\s*1\)/u);
 
   // 2.6 Neutral build stamp ONLY in form log, never in documents
-  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v14');
-  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v14/u);
+  assert.equal(BSL_LOADER_BUILD_STAMP, 'bp30-schema-303527-v15');
+  assert.match(bsl, /Сборка модуля: bp30-schema-303527-v15/u);
+  assert.equal(bsl.includes('bp30-schema-303527-v14'), false, 'Old v14 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v13'), false, 'Old v13 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v12'), false, 'Old v12 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-schema-303527-v11'), false, 'Old v11 build stamp must not remain in BSL');
@@ -297,6 +298,7 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
   assert.equal(bsl.includes('bp30-schema-303527-v5'), false, 'Old v5 build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-may-fix-2'), false, 'Old build stamp must not remain in BSL');
   assert.equal(bsl.includes('bp30-release-final-v3'), false, 'Old v3 build stamp must not remain in BSL');
+  assert.equal(serializedPkg.includes('bp30-schema-303527-v15'), false, 'Package_1C.json must never contain v15 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v14'), false, 'Package_1C.json must never contain v14 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v13'), false, 'Package_1C.json must never contain v13 build stamp');
   assert.equal(serializedPkg.includes('bp30-schema-303527-v12'), false, 'Package_1C.json must never contain v12 build stamp');
@@ -441,8 +443,17 @@ test('Release 1C:BP 3.0 (Blocks 1–4): Stealth mode, 3 month-closing fixes, Pro
     brickRowAug09?.quantity === 300750 && mortarRowAug09?.quantity === 118,
     '09.08 ТребованиеНакладная must write off all 300,750 bricks + 118 m3 of mortar'
   );
+  const ptuSep07 = pkg.documents.find((d) => d.metaType1C === 'ПоступлениеТоваровУслуг' && d.date === '2026-09-07');
   const tnSep08 = tnDocs.find((d) => d.date === '2026-09-08');
-  assert.ok(tnSep08 && tnSep08.rows[0].quantity === 1, '08.09 ТребованиеНакладная must reconcile parquet batch qty = 1');
+  assert.ok(
+    ptuSep07 &&
+      tnSep08 &&
+      tnSep08.rows.some((r) => /паркет/iu.test(r.nomenclatureName) && r.quantity === 730) &&
+      tnSep08.rows.every((r) =>
+        ptuSep07.rows.some((pr) => pr.nomenclatureKey === r.nomenclatureKey && pr.quantity === r.quantity && pr.account === r.account)
+      ),
+    '08.09 ТребованиеНакладная must reconcile uncollapsed parquet (730 m), slats (183 m), and varnish (120 L) against 07.09 receipt'
+  );
   assert.match(bsl, /Функция\s+ПодобратьМатериалИСчет10ДляСписания\(/u);
   assert.match(bsl, /Процедура\s+ЗаполнитьСчетаСтрокиМатериаловПоМетаданным\(/u);
 
